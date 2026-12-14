@@ -1,0 +1,10 @@
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#020B2D</item>
+        <item name="android:statusBarColor">#020B2D</item>
+        <item name="android:navigationBarColor">#020B2D</item>
+    </style>
+    <style name="PlayerTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#020B2D</item>
+    </style>
+</resources>
