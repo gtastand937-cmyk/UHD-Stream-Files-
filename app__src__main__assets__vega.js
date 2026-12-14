@@ -1038,6 +1038,65 @@
     return p;
   }
 
+  // ---- Persistent IndexedDB cache for installed provider modules ----
+  const IDB_NAME = "vega_mod_cache_v1";
+  const IDB_STORE = "mods";
+  let _idbPromise = null;
+  function getModDb() {
+    if (_idbPromise) return _idbPromise;
+    if (typeof indexedDB === "undefined") return Promise.resolve(null);
+    _idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          try { req.result.createObjectStore(IDB_STORE); } catch (_) {}
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+    return _idbPromise;
+  }
+  async function idbGetModule(key) {
+    try {
+      const db = await getModDb();
+      if (!db) return null;
+      return await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readonly");
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => resolve(typeof req.result === "string" ? req.result : null);
+          req.onerror = () => resolve(null);
+        } catch (_) { resolve(null); }
+      });
+    } catch (_) { return null; }
+  }
+  async function idbPutModule(key, code) {
+    try {
+      const db = await getModDb();
+      if (!db || typeof code !== "string") return;
+      await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, "readwrite");
+          tx.objectStore(IDB_STORE).put(code, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (_) { resolve(); }
+      });
+    } catch (_) {}
+  }
+  async function fetchAndCacheModuleCode(relPath) {
+    const cached = await idbGetModule(relPath);
+    if (cached) return cached;
+    const url = DIST_BASE + relPath;
+    const res = await vegaHttp("GET", url, commonHeaders, "", true, 12000);
+    if (res.status < 200 || res.status >= 300 || !res.text) {
+      throw new Error(`Module ${relPath} unavailable (HTTP ${res.status})`);
+    }
+    idbPutModule(relPath, res.text).catch(() => {});
+    return res.text;
+  }
+
   async function loadModuleByPath(relPath, visited) {
     if (MOD_CACHE.has(relPath)) return MOD_CACHE.get(relPath);
     if (visited && visited.has(relPath)) return {};
@@ -1047,11 +1106,7 @@
     if (MOD_INFLIGHT.has(relPath)) return MOD_INFLIGHT.get(relPath);
     const p = (async () => {
       const url = DIST_BASE + relPath;
-      const res = await vegaHttp("GET", url, commonHeaders, "", true, 15000);
-      if (res.status < 200 || res.status >= 300 || !res.text) {
-        throw new Error(`Module ${relPath} unavailable (HTTP ${res.status})`);
-      }
-      const code = res.text;
+      const code = await fetchAndCacheModuleCode(relPath);
       // Pre-load relative require(...) dependencies asynchronously before synchronous execution
       const localDeps = {};
       const reqMatches = [...code.matchAll(/require\s*\(\s*['"]([^'"]+)['"]\s*\)/g)];
@@ -1113,15 +1168,61 @@
   if (!Array.isArray(MANIFEST) || !MANIFEST.length) {
     MANIFEST = BUNDLED_MANIFEST.slice();
   }
+  const PRIORITY_ORDER = ["castle", "movieBoxWeb"];
+  function providerPriority(val) {
+    const idx = PRIORITY_ORDER.indexOf(val);
+    return idx >= 0 ? idx : 999;
+  }
+  function sortProvidersByPriority(list) {
+    return list.slice().sort((a, b) => providerPriority(a.value) - providerPriority(b.value));
+  }
+
   const DEFAULT_ENABLED = (Array.isArray(BUNDLED_MANIFEST) && BUNDLED_MANIFEST.length)
-    ? BUNDLED_MANIFEST.filter(p => !p.disabled).map(p => p.value)
+    ? BUNDLED_MANIFEST.map(p => p.value)
     : DEFAULT_ENABLED_FALLBACK;
+
+  // On first open, install & enable all 70 providers automatically
+  if (!lsGet("vegaAll70Installed1", false)) {
+    const allVals = getManifest().map(p => p.value);
+    lsSet("vegaEnabled2", allVals.length ? allVals : DEFAULT_ENABLED);
+    lsSet("vegaAll70Installed1", true);
+  }
   let ENABLED = new Set(lsGet("vegaEnabled2", DEFAULT_ENABLED));
+
+  let _installingAll = false;
+  async function installAllProviders(force) {
+    if (_installingAll) return;
+    if (!force && lsGet("vegaAll70ModsCached1", false)) return;
+    _installingAll = true;
+    try {
+      const list = sortProvidersByPriority(getManifest());
+      const tasks = [];
+      for (const p of list) {
+        const enc = encodeURIComponent(p.value);
+        for (const m of ["posts", "meta", "episodes", "stream"]) {
+          tasks.push(`${enc}/${m}.js`);
+        }
+      }
+      let idx = 0;
+      const worker = async () => {
+        while (idx < tasks.length) {
+          const rel = tasks[idx++];
+          try { await fetchAndCacheModuleCode(rel); } catch (_) {}
+        }
+      };
+      await Promise.all(Array.from({ length: 10 }, () => worker()));
+      lsSet("vegaAll70ModsCached1", true);
+    } finally {
+      _installingAll = false;
+    }
+  }
 
   async function init() {
     if (!Array.isArray(MANIFEST) || !MANIFEST.length) {
       MANIFEST = BUNDLED_MANIFEST.slice();
     }
+    // Pre-install all 70 provider modules into IndexedDB on first open (castle & movieBoxWeb first)
+    installAllProviders(false).catch(() => {});
     // Background refresh from jsDelivr CDN (silent)
     refreshManifest(true).catch(() => {});
     loadBaseUrls(false).catch(() => {});
@@ -1167,7 +1268,7 @@
   }
 
   function getEnabledProviders() {
-    return getManifest().filter(p => ENABLED.has(p.value));
+    return sortProvidersByPriority(getManifest().filter(p => ENABLED.has(p.value)));
   }
 
   // ---- Catalogue, Search, Meta, Episodes, Stream ----

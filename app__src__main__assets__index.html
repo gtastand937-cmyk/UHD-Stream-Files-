@@ -1754,37 +1754,63 @@ function renderDet(it,m){
   }
 
 
-  // Pre-check streaming-provider availability before opening the player
+  // Pre-check streaming-provider availability concurrently (Castle 1st, MovieBox Web 2nd)
   if(!unreleasedDate){
     const curDetId=D.id;
     (async()=>{
       try{
-        const vers=await resolveProviderForTitle(D.title,D.year);
-        if(D.id!==curDetId)return;
-        if(!vers||!vers.length){
-          D.unavailable=true;
-          $("#pnote").textContent="Stream not available on provider."+provWhy();
-          $("#pb").textContent="Not Available";
-          return;
-        }
-        D.vers=vers;
-        const firstPerProv=[],restIdx=[];
-        const seenProv=new Set();
-        vers.forEach((x,idx)=>{if(!seenProv.has(x.provider)){seenProv.add(x.provider);firstPerProv.push(idx)}else restIdx.push(idx)});
-        const checkOrder=[...firstPerProv,...restIdx];
-        let okIdx=-1;
-        for(const idx of checkOrder){
-          const r=await requestPlay(vers[idx],true,D.se||0,D.ep||0);
+        const se0=D.se||0,ep0=D.ep||0;
+        const probed=new Set();
+        let foundPlayable=false;
+        const probeOne=async(v)=>{
+          const k=verKey(v);
+          if(probed.has(k)||D.id!==curDetId)return;
+          probed.add(k);
+          try{
+            const r=await Promise.race([requestPlay(v,true,se0,ep0),new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),6500))]);
+            if(D.id!==curDetId)return;
+            if(good(r)){
+              markPlayableVer(v,se0,ep0);
+              if(!foundPlayable){
+                foundPlayable=true;
+                D.v=Math.max(0,(D.vers||[]).indexOf(v));
+                $("#pnote").textContent="";
+              }
+            }
+          }catch(_){}
+        };
+        const queue=[];
+        let running=0;
+        const pump=()=>{
+          while(running<10&&queue.length&&D.id===curDetId){
+            const v=queue.shift();
+            running++;
+            probeOne(v).finally(()=>{running--;pump()});
+          }
+        };
+        await resolveProvidersStreaming(D.title,D.year,(newItems)=>{
           if(D.id!==curDetId)return;
-          if(good(r)){okIdx=idx;break}
+          for(const v of newItems){
+            if(!probed.has(verKey(v)))queue.push(v);
+          }
+          queue.sort((a,b)=>provPriority(a)-provPriority(b));
+          pump();
+        });
+        if(D.id!==curDetId)return;
+        // Wait briefly for in-flight probes if nothing playable found yet
+        const deadline=Date.now()+6500;
+        while(!foundPlayable&&(running>0||queue.length)&&Date.now()<deadline&&D.id===curDetId){
+          await new Promise(r=>setTimeout(r,150));
         }
-        if(okIdx<0){
-          D.unavailable=true;
-          $("#pnote").textContent="Stream not available on provider."+provWhy();
-          $("#pb").textContent="Not Available";
-        }else{
-          D.v=okIdx;
-          $("#pnote").textContent="";
+        if(D.id!==curDetId)return;
+        if(!D.vers||!D.vers.length||!foundPlayable){
+          if(!foundPlayable&&running===0&&queue.length===0){
+            D.unavailable=true;
+            $("#pnote").textContent="Stream not available on provider."+provWhy();
+            $("#pb").textContent="Not Available";
+          }else{
+            $("#pnote").textContent="";
+          }
         }
       }catch(e){
         if(D.id===curDetId)$("#pnote").textContent="";
@@ -1819,13 +1845,58 @@ function provCall(method,...args){
     try{Android[method](id,...args)}catch(e){clearTimeout(t);delete NP[id];no(e)}
   });
 }
-async function resolveProviderForTitle(title,year){
+const provPriority=v=>{
+  const p=String(v&&v.provider||"");
+  if(p==="vega:castle"||p==="castle")return 0;
+  if(p==="vega:movieBoxWeb"||p==="movieboxweb")return 1;
+  return 2;
+};
+const sortVersByPriority=arr=>arr.slice().sort((a,b)=>provPriority(a)-provPriority(b));
+const verKey=v=>`${v?.provider||""}|${v?.subjectId||""}|${v?.lang||""}`;
+const streamCacheKey=(v,se,ep,isDl)=>`${verKey(v)}|${se||0}|${ep||0}|${isDl?1:0}`;
+
+function mergeVersIntoD(newItems){
+  if(typeof D==="undefined"||!D||!Array.isArray(newItems)||!newItems.length)return [];
+  D.vers=D.vers||[];
+  const seen=new Set(D.vers.map(verKey));
+  const added=[];
+  for(const item of newItems){
+    const k=verKey(item);
+    if(!seen.has(k)){seen.add(k);D.vers.push(item);added.push(item)}
+  }
+  if(added.length)D.vers=sortVersByPriority(D.vers);
+  return added;
+}
+
+function markPlayableVer(v,se,ep){
+  if(typeof D==="undefined"||!D||!v)return;
+  const map=D._playableMap=D._playableMap||{};
+  const epK=`${se||0}:${ep||0}`;
+  const list=map[epK]=map[epK]||[];
+  const k=verKey(v);
+  if(!list.some(x=>verKey(x)===k)){
+    list.push(v);
+    map[epK]=sortVersByPriority(list);
+  }
+}
+function getPlayableVers(se,ep){
+  if(typeof D==="undefined"||!D)return [];
+  const map=D._playableMap||{};
+  return (map[`${se||0}:${ep||0}`]||[]).slice();
+}
+
+async function resolveProvidersStreaming(title,year,onChunk){
   const isTv=(typeof D!=="undefined"&&D)?(D.type==="series"?1:D.type==="movie"?0:-1):-1;
   const cache=(typeof D!=="undefined"&&D)?(D._provCache=D._provCache||{}):{};
   const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out")),ms))]);
-  const vegaJobs=(window.VegaHub?VegaHub.getEnabledProviders():[]).map(async vp=>{
+  const enabled=(window.VegaHub?VegaHub.getEnabledProviders():[]);
+  const jobs=enabled.map(async vp=>{
     const pk="vega:"+vp.value;
-    if(cache[pk])return cache[pk];
+    if(cache[pk]){
+      const added=mergeVersIntoD(cache[pk]);
+      if(onChunk)try{onChunk(cache[pk],added)}catch(_){}
+      return cache[pk];
+    }
     try{
       if(typeof D!=="undefined"&&D&&D._vegaProvider===vp.value&&Array.isArray(D._vegaLinkList)&&D._vegaLinkList.length){
         const out=D._vegaLinkList.map(ll=>({
@@ -1835,12 +1906,15 @@ async function resolveProviderForTitle(title,year){
           episodesLink:ll.episodesLink||"",directLinks:ll.directLinks||null,
           fallbackSubjectId:"",fallbackDetailPath:""
         }));
-        cache[pk]=out;return out;
+        cache[pk]=out;
+        const added=mergeVersIntoD(out);
+        if(onChunk)try{onChunk(out,added)}catch(_){}
+        return out;
       }
-      let r=await withTimeout(VegaHub.search(vp.value,String(title||""),1),12000);
+      let r=await withTimeout(VegaHub.search(vp.value,String(title||""),1),6000);
       let list=(r&&r.ok&&r.items)||[];
       if(!list.length&&String(title||"").includes(":")){
-        r=await VegaHub.search(vp.value,String(title||"").split(":")[0].trim(),1);
+        r=await withTimeout(VegaHub.search(vp.value,String(title||"").split(":")[0].trim(),1),4500);
         list=(r&&r.ok&&r.items)||[];
       }
       const want=nrm(title),yr=String(year||"").slice(0,4);
@@ -1860,47 +1934,66 @@ async function resolveProviderForTitle(title,year){
         subjectId:it.vegaLink||it.id,detailPath:"",isTv:isTv===1?1:0,
         needsMetaLookup:true,fallbackSubjectId:"",fallbackDetailPath:""
       }];
-      cache[pk]=out;return out;
+      cache[pk]=out;
+      const added=mergeVersIntoD(out);
+      if(onChunk)try{onChunk(out,added)}catch(_){}
+      return out;
     }catch(e){PROV_ERR[pk]=String(e&&e.message||e).slice(0,80);return []}
   });
-  const all=(await Promise.all(vegaJobs)).flat();
-  return all.length?all:null;
+  await Promise.allSettled(jobs);
+  return (typeof D!=="undefined"&&D&&D.vers&&D.vers.length)?D.vers:null;
 }
+
+async function resolveProviderForTitle(title,year){
+  return await resolveProvidersStreaming(title,year,null);
+}
+
 async function requestPlay(v,withEpisode,se,ep,isDl){
   if(!v||!v.provider)return null;
-  if(v.provider.startsWith("stremio:"))return requestAddon(v,se,ep);
-  if(v.provider.startsWith("vega:")&&window.VegaHub){
+  const sc=(typeof D!=="undefined"&&D)?(D._streamCache=D._streamCache||{}):null;
+  const ck=sc?streamCacheKey(v,withEpisode?(se||0):0,withEpisode?(ep||0):0,!!isDl):"";
+  if(sc&&ck&&ck in sc)return sc[ck];
+  let out=null;
+  if(v.provider.startsWith("stremio:"))out=await requestAddon(v,se,ep);
+  else if(v.provider.startsWith("vega:")&&window.VegaHub){
     try{
       const r=await VegaHub.streams(v.provider.slice(5),v,withEpisode?(se||1):1,withEpisode?(ep||1):1,!!isDl);
-      if(!r||!r.ok){PROV_ERR[v.provider]=(r&&r.error)||"no response";return null}
-      PROV_ERR[v.provider]="";
-      const subs=(r.subs||[]).filter(c=>c&&c.url);
-      const streams=(r.streams||[]).map(s=>({...s,langs:s.langs||v.lang||"",subtitles:s.subtitles||subs,_caps:s.subtitles||subs}));
-      return {code:0,data:{hasResource:true,streams}};
-    }catch(e){PROV_ERR[v.provider]=String(e&&e.message||e).slice(0,80);return null}
+      if(!r||!r.ok){PROV_ERR[v.provider]=(r&&r.error)||"no response";out=null}
+      else{
+        PROV_ERR[v.provider]="";
+        const subs=(r.subs||[]).filter(c=>c&&c.url);
+        const streams=(r.streams||[]).map(s=>({...s,langs:s.langs||v.lang||"",subtitles:s.subtitles||subs,_caps:s.subtitles||subs}));
+        out={code:0,data:{hasResource:true,streams}};
+      }
+    }catch(e){PROV_ERR[v.provider]=String(e&&e.message||e).slice(0,80);out=null}
+  }else{
+    try{
+      const r=await provCall("provStreams",v.provider,String(v.subjectId||""),v.isTv?1:0,withEpisode?(se||1):1,withEpisode?(ep||1):1,String(v.resId||""));
+      if(!r||!r.ok){PROV_ERR[v.provider]=(r&&r.error)||"no response";out=null}
+      else{
+        PROV_ERR[v.provider]="";
+        const subs=(r.subs||[]).filter(c=>c&&c.url);
+        const streams=(r.streams||[]).map(s=>({...s,langs:s.langs||v.lang||"",subtitles:subs,_caps:subs}));
+        out={code:0,data:{hasResource:true,streams}};
+      }
+    }catch(e){PROV_ERR[v.provider]=String(e&&e.message||e).slice(0,80);out=null}
   }
-  try{
-    const r=await provCall("provStreams",v.provider,String(v.subjectId||""),v.isTv?1:0,withEpisode?(se||1):1,withEpisode?(ep||1):1,String(v.resId||""));
-    if(!r||!r.ok){PROV_ERR[v.provider]=(r&&r.error)||"no response";return null}
-    PROV_ERR[v.provider]="";
-    const subs=(r.subs||[]).filter(c=>c&&c.url);
-    const streams=(r.streams||[]).map(s=>({...s,langs:s.langs||v.lang||"",subtitles:subs,_caps:subs}));
-    return {code:0,data:{hasResource:true,streams}};
-  }catch(e){PROV_ERR[v.provider]=String(e&&e.message||e).slice(0,80);return null}
+  if(sc&&ck&&good(out))sc[ck]=out;
+  return out;
 }
 const nativeSrcMeta=x=>({name:x.name||"",file:x.file||"",provider:(PB&&PB.pname)||"",langs:x.langs||"",size:x.size||"",tags:x.tags||"",ext:x.ext||""});
 
 let LASTPLAY={};
 window.__switchDub=(i,pos)=>{D.v=i;window.__resumeAt=pos||0;play(LASTPLAY.se,LASTPLAY.ep)};
 
-// In-player provider / dub switch: the native player asks for the streams of another provider version
-// and keeps playing meanwhile. Answers through Android.deliverPlayerSwitch(token, json).
+// In-player provider / dub switch: uses cached streams when available for instant switching.
 window.__playerSwitch=async(token,idx,se,ep)=>{
   const send=o=>{try{Android.deliverPlayerSwitch(token,JSON.stringify(o))}catch(e){}};
   try{
-    const v=D&&D.vers&&D.vers[idx];
+    const listSrc=(D&&D._playerVers&&D._playerVers.length)?D._playerVers:(D&&D.vers||[]);
+    const v=listSrc[idx];
     if(!v){send({ok:false,error:"that provider is no longer in the list"});return}
-    const withT=pr=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("the provider didn't answer within 30 seconds")),30000))]);
+    const withT=pr=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("the provider didn't answer within 10 seconds")),10000))]);
     se=se||0;ep=ep||0;
     let r=await withT(requestPlay(v,true,se,ep));
     if(!good(r)&&v.fallbackSubjectId)r=await withT(requestPlay({provider:v.provider,subjectId:v.fallbackSubjectId,detailPath:v.fallbackDetailPath||v.detailPath},true,se,ep));
@@ -1909,13 +2002,53 @@ window.__playerSwitch=async(token,idx,se,ep)=>{
       send({ok:false,error:r&&r.data&&r.data.limited?"the provider is rate-limiting right now":"the provider returned no streams for this title"});
       return;
     }
-    PB=v;D.v=idx;
+    PB=v;D.v=Math.max(0,(D.vers||[]).indexOf(v));
     const list=sources(r).map(x=>({...x,q:qual(x),t:stype(x)})).sort((a,b)=>(b.q-a.q)||((a.t==="mpd")-(b.t==="mpd")));
     let subs=[];
     try{const caps=await withT(getCaps(list[0]));subs=(caps||[]).map(c=>({url:c.url,lang:c.lan||"und",label:c.lanName||c.lan||"Subtitle"}))}catch(e){}
     send({ok:true,dub:idx,sources:list.map(x=>({url:x.url,type:x.t,q:x.q,headers:x.headers||{},...nativeSrcMeta(x)})),subs});
   }catch(e){send({ok:false,error:String(e&&e.message||e).slice(0,160)})}
 };
+
+function startBackgroundPlayableProbe(se,ep,pushToNative){
+  const curId=D.id;
+  const probed=new Set();
+  const queue=[...(D.vers||[])];
+  queue.sort((a,b)=>provPriority(a)-provPriority(b));
+  let running=0;
+  const pushUpdate=()=>{
+    const playable=getPlayableVers(se,ep);
+    D._playerVers=playable;
+    if(pushToNative&&window.Android&&typeof Android.updatePlayerProviders==="function"){
+      try{Android.updatePlayerProviders(JSON.stringify(playable))}catch(_){}
+    }
+  };
+  const pump=()=>{
+    while(running<10&&queue.length&&D.id===curId){
+      const cand=queue.shift();
+      const k=verKey(cand);
+      if(probed.has(k))continue;
+      probed.add(k);
+      running++;
+      Promise.race([requestPlay(cand,true,se,ep),new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),7000))])
+        .then(r=>{
+          if(D.id===curId&&good(r)){
+            markPlayableVer(cand,se,ep);
+            pushUpdate();
+          }
+        })
+        .catch(()=>{})
+        .finally(()=>{running--;pump()});
+    }
+  };
+  pump();
+  return (newItems)=>{
+    if(D.id!==curId)return;
+    for(const v of newItems){if(!probed.has(verKey(v)))queue.push(v)}
+    queue.sort((a,b)=>provPriority(a)-provPriority(b));
+    pump();
+  };
+}
 
 async function play(se,ep){
   if(D.unreleased){
@@ -1937,7 +2070,6 @@ async function play(se,ep){
   const ensurePl=()=>{if(!$("#pl").classList.contains("open")){$("#pl").classList.add("open");history.pushState({p:1},"")}};
   let toastEl=null;
   if(NATIVE){
-    // A resolve that never finishes must not block the user forever: after 30s a new tap takes over.
     if(window.__loadingStream&&Date.now()-(window.__loadingSince||0)<30000)return;
     window.__loadingStream=true;window.__loadingSince=Date.now();
     toastEl=document.createElement("div");toastEl.textContent="Finding stream on provider…";
@@ -1949,57 +2081,87 @@ async function play(se,ep){
   $("#srcs").innerHTML="";$("#sub").hidden=true;LOG=[];$("#pst").textContent="Loading streams…";
 
   try{
-    if(!D.vers||!D.vers.length){
-      const vers=await resolveProviderForTitle(D.title,D.year);
-      if(!vers||!vers.length){
-        done();
-        alert("This title isn't available on the streaming provider."+provWhy());
-        return;
+    let winR=null,winV=null;
+    const withT=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);
+    // 1. Check already-verified playable providers first (Castle 1st, MovieBox Web 2nd)
+    const prePlayable=getPlayableVers(se,ep);
+    for(const cand of prePlayable){
+      const r=await requestPlay(cand,true,se,ep);
+      if(good(r)){winR=r;winV=cand;break}
+    }
+    // 2. If not already verified, race search + stream resolution immediately without waiting for all 70 providers
+    if(!winR){
+      const tryList=async(list)=>{
+        const ordered=sortVersByPriority(list);
+        // Try Castle & MovieBox Web in order first, then concurrent batch
+        for(const cand of ordered.filter(x=>provPriority(x)<2)){
+          try{
+            const r=await withT(requestPlay(cand,true,se,ep),6500);
+            if(good(r)){markPlayableVer(cand,se,ep);return {r,v:cand}}
+          }catch(_){}
+        }
+        return null;
+      };
+      if(D.vers&&D.vers.length){
+        const hit=await tryList(D.vers);
+        if(hit){winR=hit.r;winV=hit.v}
       }
-      D.vers=vers;
-      D.v=0;
-    }
-    const v=D.vers[D.v||0];PB=v;
-    let r=await requestPlay(v,true,se,ep);
-    if(!good(r)&&v?.fallbackSubjectId){
-      r=await requestPlay({provider:v.provider,subjectId:v.fallbackSubjectId,detailPath:v.fallbackDetailPath||v.detailPath},true,se,ep);
-    }
-    if(!good(r)&&D.vers[0]!==v){
-      r=await requestPlay(D.vers[0],true,se,ep);
-      if(!good(r)&&D.vers[0]?.fallbackSubjectId)
-        r=await requestPlay({provider:D.vers[0].provider,subjectId:D.vers[0].fallbackSubjectId,detailPath:D.vers[0].fallbackDetailPath||D.vers[0].detailPath},true,se,ep);
-    }
-    if(!good(r)){
-      r=await requestPlay(v,false,se,ep);
-    }
-    if(!good(r)){
-      const seenP=new Set([v]);
-      const others=D.vers.filter(x=>x!==v);
-      // Try first entry of each other provider first, then remaining entries
-      others.sort((a,b)=>(a.provider===v.provider)-(b.provider===v.provider));
-      for(const cand of others){
-        if(seenP.has(cand))continue;
-        seenP.add(cand);
-        const r2=await requestPlay(cand,true,se,ep);
-        if(good(r2)){r=r2;PB=cand;D.v=D.vers.indexOf(cand);break}
+      if(!winR){
+        let resolvedFirst=null;
+        const firstPromise=new Promise(resolve=>{
+          let pending=0,searchDone=false;
+          const checkDone=()=>{if(searchDone&&pending===0&&!resolvedFirst)resolve(null)};
+          const tryCand=async(cand)=>{
+            pending++;
+            try{
+              let r=await withT(requestPlay(cand,true,se,ep),6500);
+              if(!good(r)&&cand.fallbackSubjectId)r=await withT(requestPlay({provider:cand.provider,subjectId:cand.fallbackSubjectId,detailPath:cand.fallbackDetailPath||cand.detailPath},true,se,ep),5000);
+              if(!good(r))r=await withT(requestPlay(cand,false,se,ep),5000);
+              if(good(r)){
+                markPlayableVer(cand,se,ep);
+                if(!resolvedFirst){resolvedFirst={r,v:cand};resolve(resolvedFirst)}
+              }
+            }catch(_){}
+            finally{pending--;checkDone()}
+          };
+          const tried=new Set();
+          (D.vers||[]).forEach(c=>{tried.add(verKey(c));tryCand(c)});
+          resolveProvidersStreaming(D.title,D.year,(newItems)=>{
+            for(const c of sortVersByPriority(newItems)){
+              const k=verKey(c);
+              if(!tried.has(k)){tried.add(k);tryCand(c)}
+            }
+          }).then(()=>{searchDone=true;checkDone()});
+        });
+        const hit=await withT(firstPromise,12000).catch(()=>null);
+        if(hit){winR=hit.r;winV=hit.v}
       }
     }
-    if(!good(r)){
+    if(!good(winR)||!winV){
       done();
       D.unavailable=true;
-      if($("#pnote"))$("#pnote").textContent=r?.data?.limited?"Provider is rate-limiting right now. Try again later.":"Stream not available on provider for this title.";
+      if($("#pnote"))$("#pnote").textContent=winR?.data?.limited?"Provider is rate-limiting right now. Try again later.":"Stream not available on provider for this title.";
       if($("#pb"))$("#pb").textContent="Not Available";
-      alert(r?.data?.limited?"Provider is limiting playback for this session. Try again later.":"Stream not available for this title.");
+      alert(winR?.data?.limited?"Provider is limiting playback for this session. Try again later.":"Stream not available for this title.");
       return;
     }
-    SRC=sources(r).map(x=>({...x,q:qual(x),t:stype(x)})).sort((a,b)=>(b.q-a.q)||((a.t==="mpd")-(b.t==="mpd")));
+    PB=winV;D.v=Math.max(0,(D.vers||[]).indexOf(winV));
+    markPlayableVer(winV,se,ep);
+    const playableVers=getPlayableVers(se,ep);
+    D._playerVers=playableVers;
+    const playIdx=Math.max(0,playableVers.findIndex(x=>verKey(x)===verKey(winV)));
+    SRC=sources(winR).map(x=>({...x,q:qual(x),t:stype(x)})).sort((a,b)=>(b.q-a.q)||((a.t==="mpd")-(b.t==="mpd")));
     $("#srcs").innerHTML=SRC.map((x,i)=>`<button class="sn" data-i="${i}">${x.name?esc(x.name)+" · ":""}${x.q?x.q+"p":""} ${x.t.toUpperCase()}</button>`).join("");
     if(window.Android&&Android.playNative){
       let subs=[];
       try{const caps=await getCaps(SRC[0]);subs=caps.map(c=>({url:c.url,lang:c.lan||"und",label:c.lanName||c.lan||"Subtitle"}))}catch(e){}
       const epList=(D.seasons||[]).flatMap(s=>s.eps.map(e=>({se:s.n,ep:e.episode})));
-      Android.playNative(JSON.stringify({title:$("#pt").textContent,baseTitle:D.title,path:v.detailPath,movie:!se,se:se||0,ep:ep||0,epList,dubs:(D.vers||[]).map(b=>b.lang||"Original"),dubVers:D.vers||[],dub:D.v||0,startPos:window.__resumeAt||0,base:cfg.base,sources:SRC.map(x=>({url:x.url,type:x.t,q:x.q,headers:x.headers||{},...nativeSrcMeta(x)})),subs}));
-      window.__resumeAt=0;done();return;
+      Android.playNative(JSON.stringify({title:$("#pt").textContent,baseTitle:D.title,path:winV.detailPath,movie:!se,se:se||0,ep:ep||0,epList,dubs:playableVers.map(b=>b.lang||"Original"),dubVers:playableVers,dub:playIdx,startPos:window.__resumeAt||0,base:cfg.base,sources:SRC.map(x=>({url:x.url,type:x.t,q:x.q,headers:x.headers||{},...nativeSrcMeta(x)})),subs}));
+      window.__resumeAt=0;done();
+      // Continue probing remaining providers in background and push ONLY playable ones to the player
+      const feedProbe=startBackgroundPlayableProbe(se,ep,true);
+      resolveProvidersStreaming(D.title,D.year,newItems=>feedProbe(newItems)).catch(()=>{});
+      return;
     }
     ensurePl();setSrc(0);
   }catch(e){
@@ -2503,21 +2665,27 @@ function dlStat(a,n){
 function renderProviders(){
   const ctx=DL_CTX;if(!ctx)return;
   const box=$("#dlProv"),vers=D.vers||[];
-  if(ctx.searching&&!vers.length){box.innerHTML='<div class="dls-skel"></div>';$("#dlProvCount").innerHTML='<i class="dls-spin"></i>Searching…';return}
-  if(!vers.length){
+  const groups=dlGroups().filter(g=>g.idx.some(i=>{const a=dlAvail(ctx,i);return a&&a.s==="ok"}));
+  const stillChecking=ctx.searching||ctx.probing||ctx.lateSearching;
+  if(!groups.length){
+    if(stillChecking){
+      box.innerHTML='<div class="dls-note"><i class="dls-spin"></i>Finding downloadable providers…</div>';
+      $("#dlProvCount").innerHTML='<i class="dls-spin"></i>Checking…';
+      return;
+    }
     const why=typeof provWhy==="function"?provWhy():"";
-    box.innerHTML=`<div class="dls-note err">No provider has this title right now.${why?"<small>"+esc(why)+"</small>":""}<button id="dlRetrySearch">Search again</button></div>`;
-    $("#dlProvCount").textContent="";return;
+    box.innerHTML=`<div class="dls-note err">No downloadable streams found for this title right now.${why?"<small>"+esc(why)+"</small>":""}<button id="dlRetrySearch">Search again</button></div>`;
+    $("#dlProvCount").textContent="0 downloadable";return;
   }
-  const groups=dlGroups(),cur=vers[ctx.vi],curId=cur?DLN.idOf(cur):"";
-  $("#dlProvCount").innerHTML=`${groups.length} provider${groups.length===1?"":"s"}${ctx.lateSearching?' · <i class="dls-spin"></i>searching':""}`;
+  const cur=vers[ctx.vi],curId=cur?DLN.idOf(cur):"";
+  $("#dlProvCount").innerHTML=`${groups.length} downloadable${stillChecking?' · <i class="dls-spin"></i>checking more':""}`;
   const chips=groups.map(g=>{
-    const av=g.idx.map(i=>dlAvail(ctx,i)),pend=av.some(a=>a&&a.s==="pending"),ok=av.some(a=>a&&a.s==="ok"),done=av.every(a=>a&&a.s!=="pending");
-    const st=pend?'<i class="dls-spin"></i>Checking':ok?"Available":done?(av.every(a=>a&&a.s==="none")?"No streams":"Unavailable"):"";
-    return `<button class="dls-chip${g.id===curId?" sel":""}${done&&!ok&&!pend?" dim":""}" data-p="${esc(g.id)}" aria-pressed="${g.id===curId}"><b>${esc(g.name)}</b>${st?`<small>${st}</small>`:""}</button>`;
+    const av=g.idx.map(i=>dlAvail(ctx,i)).filter(a=>a&&a.s==="ok");
+    const total=av.reduce((s,a)=>s+(a.n||0),0);
+    return `<button class="dls-chip${g.id===curId?" sel":""}" data-p="${esc(g.id)}" aria-pressed="${g.id===curId}"><b>${esc(g.name)}</b><small>${total} file${total===1?"":"s"}</small></button>`;
   }).join("");
-  const grp=groups.find(g=>g.id===curId),langs=grp?dlLangLabels(grp):[];
-  const lang=langs.map(l=>{const a=dlAvail(ctx,l.i);return `<button class="dls-chip${l.i===ctx.vi?" sel":""}${a&&a.s!=="ok"&&a.s!=="pending"?" dim":""}" data-i="${l.i}" aria-pressed="${l.i===ctx.vi}"><b>${esc(l.t)}</b>${a?`<small>${dlStat(a,1)}</small>`:""}</button>`}).join("");
+  const grp=groups.find(g=>g.id===curId),langs=grp?dlLangLabels(grp).filter(l=>{const a=dlAvail(ctx,l.i);return a&&a.s==="ok"}):[];
+  const lang=langs.map(l=>{const a=dlAvail(ctx,l.i);return `<button class="dls-chip${l.i===ctx.vi?" sel":""}" data-i="${l.i}" aria-pressed="${l.i===ctx.vi}"><b>${esc(l.t)}</b><small>${dlStat(a,1)}</small></button>`}).join("");
   box.innerHTML=`<div class="dls-chips${groups.length>8?" scrolly":""}">${chips}</div>`+(lang?`<div class="dls-lbl">Language${langs.length>1?" · "+langs.length+" options":""}</div><div class="dls-chips${langs.length>8?" scrolly":""}">${lang}</div>`:"");
 }
 
@@ -2607,13 +2775,13 @@ function dlFetchStreams(ctx,i){
   if(ctx.cache[key])return ctx.cache[key];
   ctx.avail[key]={s:"pending"};
   const pn=DLN.nameOf(v),pid=DLN.idOf(v);
-  const withT=pr=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("didn't answer within 25 seconds")),25000))]);
+  const withT=pr=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out")),8000))]);
   const p=(async()=>{
     try{
       let out=DLN.parse(await withT(requestPlay(v,true,ctx.se,ctx.ep,true)),v);
-      if(!out.streams.length&&v.fallbackSubjectId){
+      if(!out.streams.some(x=>x.downloadable)&&v.fallbackSubjectId){
         const alt=DLN.parse(await withT(requestPlay({provider:v.provider,subjectId:v.fallbackSubjectId,detailPath:v.fallbackDetailPath||v.detailPath},true,ctx.se,ctx.ep,true)),v);
-        if(alt.streams.length)out=alt;
+        if(alt.streams.some(x=>x.downloadable))out=alt;
       }
       return out.streams.length?{streams:out.streams,error:"",notes:out.notes}:{streams:[],error:out.error,none:true,notes:out.notes};
     }catch(e){
@@ -2623,8 +2791,15 @@ function dlFetchStreams(ctx,i){
   })();
   ctx.cache[key]=p;
   p.then(res=>{
-    ctx.avail[key]=res.streams.length?{s:"ok",n:res.streams.length}:{s:res.none?"none":"err"};
-    if(DL_CTX===ctx)renderProviders();
+    const dlList=res.streams.filter(x=>x.downloadable);
+    ctx.avail[key]=dlList.length?{s:"ok",n:dlList.length}:{s:res.none?"none":"err"};
+    if(DL_CTX===ctx){
+      if(dlList.length&&ctx.si<0&&!ctx.userPicked){
+        const curIdx=(D.vers||[]).indexOf(v);
+        if(curIdx>=0)loadDlStreamsForDub(curIdx);
+      }
+      renderProviders();
+    }
   });
   return p;
 }
@@ -2632,7 +2807,7 @@ async function dlProbeOthers(ctx){
   if(ctx.probing)return;ctx.probing=true;
   const next=()=>(D.vers||[]).findIndex(v=>!ctx.cache[dlVKey(v)]);
   const worker=async()=>{for(;;){if(DL_CTX!==ctx||ctx.abort)return;const n=next();if(n<0)return;await dlFetchStreams(ctx,n)}};
-  try{await Promise.all([worker(),worker()])}finally{ctx.probing=false}
+  try{await Promise.all(Array.from({length:12},()=>worker()))}finally{ctx.probing=false;if(DL_CTX===ctx)renderProviders()}
 }
 async function dlProbeSizes(ctx,tok){
   const list=ctx.streams.filter(x=>x.downloadable&&!(x._sz>0));
@@ -2691,13 +2866,14 @@ $("#dlProv").onclick=e=>{
   if(e.target.closest("#dlRetrySearch")){dlResearch();return}
   const ctx=DL_CTX;if(!ctx)return;
   const pb=e.target.closest("[data-p]"),lb=e.target.closest("[data-i]");
-  if(lb){const i=+lb.dataset.i;if(i!==ctx.vi)loadDlStreamsForDub(i);return}
+  if(lb){const i=+lb.dataset.i;ctx.userPicked=true;if(i!==ctx.vi)loadDlStreamsForDub(i);return}
   if(pb){
     const g=dlGroups().find(g=>g.id===pb.dataset.p);if(!g)return;
     if(g.id===DLN.idOf(D.vers[ctx.vi]))return;
+    ctx.userPicked=true;
     const want=dlLangTxt(D.vers[ctx.vi]).toLowerCase();
-    const labels=dlLangLabels(g);
-    const pick=labels.find(l=>l.t.toLowerCase()===want)||labels.find(l=>{const a=dlAvail(ctx,l.i);return a&&a.s==="ok"})||labels[0];
+    const labels=dlLangLabels(g).filter(l=>{const a=dlAvail(ctx,l.i);return a&&a.s==="ok"});
+    const pick=labels.find(l=>l.t.toLowerCase()===want)||labels[0];
     if(pick)loadDlStreamsForDub(pick.i);
   }
 };
@@ -2728,42 +2904,56 @@ function renderScope(){
 }
 async function dlResearch(){
   const ctx=DL_CTX;if(!ctx)return;
-  ctx.searching=true;ctx.vi=-1;ctx.si=-1;ctx.streams=[];ctx.subs=[];ctx.cache={};ctx.avail={};
+  ctx.searching=true;ctx.lateSearching=true;ctx.vi=-1;ctx.si=-1;ctx.streams=[];ctx.subs=[];ctx.cache={};ctx.avail={};ctx.userPicked=false;
   D.vers=[];if(D._provCache)D._provCache={};dlRenderAll();
-  try{D.vers=(await resolveProviderForTitle(D.title,D.year))||[]}catch(e){D.vers=[];DLN.diag("search","search","provider search failed: "+String(e&&e.message||e).slice(0,120))}
+  try{
+    await resolveProvidersStreaming(D.title,D.year,()=>{
+      if(DL_CTX!==ctx)return;
+      ctx.verCount=(D.vers||[]).length;
+      dlProbeOthers(ctx);
+    });
+  }catch(e){DLN.diag("search","search","provider search failed: "+String(e&&e.message||e).slice(0,120))}
   if(DL_CTX!==ctx)return;
-  ctx.searching=false;ctx.verCount=D.vers.length;
-  if(D.vers.length)loadDlStreamsForDub(Math.min(D.v||0,D.vers.length-1));else dlRenderAll();
+  ctx.searching=false;ctx.lateSearching=false;ctx.verCount=(D.vers||[]).length;
+  dlProbeOthers(ctx);renderProviders();
 }
-// Providers that finish searching late are appended to D.vers by the existing engine; pick them up here.
+// Providers that finish searching late are appended to D.vers; pick them up immediately.
 function dlPoll(ctx){
   clearInterval(DL_POLL);let n=0;
   DL_POLL=setInterval(()=>{
     if(DL_CTX!==ctx){clearInterval(DL_POLL);return}
     const len=(D.vers||[]).length;
-    ctx.lateSearching=++n<40;
+    ctx.lateSearching=++n<20;
     if(len!==ctx.verCount){ctx.verCount=len;renderProviders();dlProbeOthers(ctx)}
     else if(!ctx.lateSearching)renderProviders();
     if(!ctx.lateSearching)clearInterval(DL_POLL);
-  },1500);
+  },800);
 }
 
 async function downloadEpisode(se,ep,posterImg){
   if(D.unreleased||D.unavailable){uhdToast("Stream is not available to download.",true);return}
-  const ctx=DL_CTX={se,ep,posterImg,vi:-1,si:-1,sub:-1,scope:"ep",cache:{},avail:{},tok:0,streams:[],subs:[],notes:[],searching:false,lateSearching:true,verCount:(D.vers||[]).length};
+  const ctx=DL_CTX={se,ep,posterImg,vi:-1,si:-1,sub:-1,scope:"ep",cache:{},avail:{},tok:0,streams:[],subs:[],notes:[],searching:true,lateSearching:true,verCount:(D.vers||[]).length,userPicked:false};
   $("#dlTitle").textContent=D.title+(se?` · S${se} E${ep}`:"");
   $("#dlSub2").textContent=[D.year,D.type==="series"?"TV show":"Movie"].filter(Boolean).join(" · ");
   $("#dlScroll").scrollTop=0;$("#dlGo").textContent="Download";
-  renderScope();dlOpen();
-  if(!D.vers||!D.vers.length){
-    ctx.searching=true;dlRenderAll();
-    try{D.vers=(await resolveProviderForTitle(D.title,D.year))||[]}catch(e){D.vers=[]}
-    if(DL_CTX!==ctx)return;
-    ctx.searching=false;ctx.verCount=D.vers.length;
+  renderScope();dlOpen();dlRenderAll();
+  if(D.vers&&D.vers.length){
+    dlProbeOthers(ctx);
+    loadDlStreamsForDub(Math.min(D.v||0,D.vers.length-1));
   }
-  if(!D.vers.length){dlRenderAll();dlPoll(ctx);return}
+  resolveProvidersStreaming(D.title,D.year,()=>{
+    if(DL_CTX!==ctx)return;
+    ctx.verCount=(D.vers||[]).length;
+    dlProbeOthers(ctx);
+  }).then(()=>{
+    if(DL_CTX!==ctx)return;
+    ctx.searching=false;ctx.lateSearching=false;
+    dlProbeOthers(ctx);renderProviders();
+  }).catch(()=>{
+    if(DL_CTX!==ctx)return;
+    ctx.searching=false;ctx.lateSearching=false;renderProviders();
+  });
   dlPoll(ctx);
-  loadDlStreamsForDub(Math.min(D.v||0,D.vers.length-1));
 }
 
 $("#dlGo").onclick=async()=>{

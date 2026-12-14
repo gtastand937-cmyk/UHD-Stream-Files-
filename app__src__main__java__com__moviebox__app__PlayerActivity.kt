@@ -187,12 +187,14 @@ class PlayerActivity : AppCompatActivity() {
         runOnUiThread {
             try {
                 val cur = dubVers.getOrNull(dubIdx)
+                val curFullId = if (cur != null) cur.provider + "|" + cur.subjectId + "|" + cur.lang else null
                 val curId = if (cur != null) cur.provider + "|" + cur.subjectId else null
                 val nv = parseDubVers(JSONArray(json))
                 dubVers = nv
                 dubs = nv.map { it.lang }
-                if (curId != null) {
-                    val ni = nv.indexOfFirst { it.provider + "|" + it.subjectId == curId }
+                if (curFullId != null) {
+                    val niExact = nv.indexOfFirst { it.provider + "|" + it.subjectId + "|" + it.lang == curFullId }
+                    val ni = if (niExact >= 0) niExact else nv.indexOfFirst { it.provider + "|" + it.subjectId == curId }
                     if (ni >= 0) dubIdx = ni
                 }
             } catch (_: Exception) {

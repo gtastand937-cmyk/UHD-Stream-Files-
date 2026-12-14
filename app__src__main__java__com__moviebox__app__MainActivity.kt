@@ -510,6 +510,12 @@ class MainActivity : AppCompatActivity() {
             PlayerActivity.current?.onSwitchResult(token, json)
         }
 
+        // Push updated list of verified playable providers to the active player.
+        @JavascriptInterface
+        fun updatePlayerProviders(json: String) {
+            PlayerActivity.current?.updateDubVersFromJs(json)
+        }
+
         @JavascriptInterface
         fun pauseDownload(id: String) {
             dlEnsureLoaded()
