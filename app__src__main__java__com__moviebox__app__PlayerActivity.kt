@@ -648,7 +648,7 @@ class PlayerActivity : AppCompatActivity() {
         if (switchingDub) return
         val ver = dubVers.getOrNull(which)
         if (ver != null && MainActivity.instance != null) {
-            // Castle / add-on streams are resolved by the page's provider engine.
+            // Streams are resolved by the page's provider engine.
             // Ask it from here so the player never has to close.
             switchViaJs(which, ver)
             return
@@ -838,7 +838,6 @@ class PlayerActivity : AppCompatActivity() {
         if (v == null) return "Provider"
         if (v.pname.isNotEmpty()) return v.pname
         return when (v.provider) {
-            "castle" -> "Castle"
             else -> v.provider.replaceFirstChar { it.uppercase() }
         }
     }

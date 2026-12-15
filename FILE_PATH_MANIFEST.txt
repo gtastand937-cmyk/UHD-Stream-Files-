@@ -11,13 +11,8 @@ app/src/main/assets/tv.js  <-  app__src__main__assets__tv.js
 app/src/main/java/com/moviebox/app/MainActivity.kt  <-  app__src__main__java__com__moviebox__app__MainActivity.kt
 app/src/main/java/com/moviebox/app/PlayerActivity.kt  <-  app__src__main__java__com__moviebox__app__PlayerActivity.kt
 app/src/main/java/com/moviebox/app/providers/AppDohDns.kt  <-  app__src__main__java__com__moviebox__app__providers__AppDohDns.kt
-app/src/main/java/com/moviebox/app/providers/CastleNetworkClient.kt  <-  app__src__main__java__com__moviebox__app__providers__CastleNetworkClient.kt
 app/src/main/java/com/moviebox/app/providers/ExternalSources.kt  <-  app__src__main__java__com__moviebox__app__providers__ExternalSources.kt
-app/src/main/java/com/moviebox/app/providers/LocalPlaylistServer.kt  <-  app__src__main__java__com__moviebox__app__providers__LocalPlaylistServer.kt
-app/src/main/java/com/moviebox/app/providers/MovieBoxWebClient.kt  <-  app__src__main__java__com__moviebox__app__providers__MovieBoxWebClient.kt
 app/src/main/java/com/moviebox/app/providers/PlaylistParser.kt  <-  app__src__main__java__com__moviebox__app__providers__PlaylistParser.kt
-app/src/main/java/com/moviebox/app/providers/ProviderHub.kt  <-  app__src__main__java__com__moviebox__app__providers__ProviderHub.kt
-app/src/main/java/com/moviebox/app/providers/ProviderModels.kt  <-  app__src__main__java__com__moviebox__app__providers__ProviderModels.kt
 app/src/main/res/drawable-nodpi/ic_launcher_fg.png  <-  app__src__main__res__drawable-nodpi__ic_launcher_fg.png
 app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml  <-  app__src__main__res__mipmap-anydpi-v26__ic_launcher.xml
 app/src/main/res/mipmap-xxxhdpi/ic_launcher.png  <-  app__src__main__res__mipmap-xxxhdpi__ic_launcher.png

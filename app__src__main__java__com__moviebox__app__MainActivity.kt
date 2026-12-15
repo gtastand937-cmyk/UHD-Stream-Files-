@@ -49,7 +49,6 @@ class MainActivity : AppCompatActivity() {
         ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 101)
         }
-        try { com.moviebox.app.providers.ProviderHub.init(applicationContext) } catch (_: Throwable) {}
         web = WebView(this)
         web.setBackgroundColor(android.graphics.Color.BLACK) // no white flash before the intro
         setContentView(web)
@@ -258,45 +257,6 @@ class MainActivity : AppCompatActivity() {
                 val hdrJson = JSONObject.quote(respHeaders.toString())
                 val urlJson = JSONObject.quote(finalUrl)
                 runOnUiThread { web.evaluateJavascript("window.__natEx($id,$status,'$b64',$hdrJson,$urlJson)", null) }
-            }
-        }
-
-        // ---- Provider integration (Castle) ----
-        // Each call runs on its own thread and answers through the same window.__nat(id, status, base64)
-        // callback as httpGet. ProviderHub never throws; failures come back as {"ok":false,"error":...}.
-        @JavascriptInterface
-        fun provSearch(id: Int, provider: String, title: String, year: String, isTv: Int) {
-            thread {
-                val json = try {
-                    com.moviebox.app.providers.ProviderHub.search(provider, title, year, isTv)
-                } catch (t: Throwable) {
-                    JSONObject().put("ok", false).put("error", (t.message ?: "provider error").take(160)).toString()
-                }
-                provReply(id, json)
-            }
-        }
-
-        @JavascriptInterface
-        fun provCatalogue(id: Int, provider: String, category: String, page: Int) {
-            thread {
-                val json = try {
-                    com.moviebox.app.providers.ProviderHub.catalogue(provider, category, page)
-                } catch (t: Throwable) {
-                    JSONObject().put("ok", false).put("error", (t.message ?: "catalogue error").take(160)).toString()
-                }
-                provReply(id, json)
-            }
-        }
-
-        @JavascriptInterface
-        fun provStreams(id: Int, provider: String, subjectId: String, isTv: Int, se: Int, ep: Int, resourceId: String) {
-            thread {
-                val json = try {
-                    com.moviebox.app.providers.ProviderHub.streams(provider, subjectId, isTv, se, ep, resourceId)
-                } catch (t: Throwable) {
-                    JSONObject().put("ok", false).put("error", (t.message ?: "provider error").take(160)).toString()
-                }
-                provReply(id, json)
             }
         }
 

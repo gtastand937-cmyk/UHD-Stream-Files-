@@ -1189,7 +1189,7 @@ function isAllowedTitle(record,detail){
 }
 const BLOCKED_SEARCH={test:t=>HARD_CORE.test(String(t))||HARD_NAMES.test(String(t))};
 
-// ---- Native provider catalogue adapters (Castle only) ----
+// ---- Provider catalogue adapters ----
 function providerCard(x,provider){
   return {id:String(x.id||""),source:"provider",provider:provider,
     type:x.isTv?"series":"movie",title:String(x.name||""),
@@ -1203,11 +1203,6 @@ function dedupeCards(list){
   for(const c of list){if(!c||!c.id||!c.title||!c.image||!isAllowedTitle(c,false))continue;
     const k=nrm(c.title);if(!k||SEEN_TITLES.has(k))continue;SEEN_TITLES.add(k);out.push(c)}
   return out;
-}
-async function nativeSearch(provider,term){
-  const r=await provCall("provSearch",provider,term,"",-1);
-  if(!r||!r.ok||((r.items||[]).length===0&&r.providerError))throw new Error(r?.providerError||r?.error||provider+" catalogue unavailable");
-  return (r.items||[]).map(x=>providerCard(x,provider));
 }
 const TMDB_KEYS=["15d2ea6d0dc1d476efbca3eba2b9bbfb","3e20e76d6d210b6cb128d17d233b64dc","203f18d6bdc16a8e9a1fa73a6c6da6bc"];
 // Native OkHttp + DoH request (Android.httpRequestEx), so TMDB still loads on networks that block its DNS.
@@ -1343,7 +1338,6 @@ async function load(){
       if(!term){g.innerHTML='<div class="msg">Type a title to search.</div>';end=true;busy=false;$("#more").hidden=true;return}
       const allSearchSources=[
         {k:"tmdb",fn:()=>tmdbGet(`/search/multi?query=${encodeURIComponent(term)}&page=1`).then(d=>(d.results||[]).filter(x=>(x.media_type==="movie"||x.media_type==="tv")&&x.poster_path).map(x=>tmdbCard(x,"")))},
-        ...PROVS.filter(p=>!OFF.has(p.k)).map(p=>({k:p.k,fn:()=>nativeSearch(p.k,term)}))
       ];
       jobs=allSearchSources.map(s=>s.fn());
       const results=await Promise.allSettled(jobs);if(tok!==LOAD_TOKEN)return;
@@ -1462,7 +1456,7 @@ function mergeMeta(m,c){
   if(c.background)m.background=c.background;
 }
 
-// ---- Provider-native detail view (Castle) ----
+// ---- Detail view ----
 async function openDet(it){
   $("#det").classList.add("open");history.pushState({d:1},"");
   $("#det").scrollTop=0;
@@ -1647,7 +1641,7 @@ function renderDet(it,m){
   }
 
 
-  // Pre-check streaming-provider availability concurrently (Castle 1st, MovieBox Web 2nd)
+  // Pre-check streaming-provider availability concurrently
   if(!unreleasedDate){
     const curDetId=D.id;
     (async()=>{
@@ -1724,9 +1718,9 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 
 
 
-// ---- streaming providers: Castle (native Kotlin, via the Android bridge) ----
+// ---- streaming providers (none are installed) ----
 // Each provider is searched and resolved independently; one failing never affects the others.
-const PROVS=[{k:"castle",n:"Castle"},{k:"movieboxweb",n:"MovieBox"}];
+const PROVS=[];
 const PROV_ERR={};
 const provWhy=()=>{const e=Object.entries(PROV_ERR).filter(([,v])=>v).slice(-2);return e.length?" "+e.map(([k,v])=>provLabel(k)+": "+v).join(" · "):""};
 function provCall(method,...args){
@@ -1740,8 +1734,6 @@ function provCall(method,...args){
 }
 const provPriority=v=>{
   const p=String(v&&v.provider||"");
-  if(p==="castle")return 0;
-  if(p==="movieboxweb")return 1;
   return 2;
 };
 const sortVersByPriority=arr=>arr.slice().sort((a,b)=>provPriority(a)-provPriority(b));
@@ -1779,43 +1771,7 @@ function getPlayableVers(se,ep){
 }
 
 async function resolveProvidersStreaming(title,year,onChunk){
-  const isTv=(typeof D!=="undefined"&&D)?(D.type==="series"?1:D.type==="movie"?0:-1):-1;
-  const cache=(typeof D!=="undefined"&&D)?(D._provCache=D._provCache||{}):{};
-  const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out")),ms))]);
-  const nativeEnabled=PROVS.filter(p=>!OFF.has(p.k));
-  const nativeJobs=nativeEnabled.map(async p=>{
-    const pk=p.k;
-    if(cache[pk]){
-      const added=mergeVersIntoD(cache[pk]);
-      if(onChunk)try{onChunk(cache[pk],added)}catch(_){}
-      return cache[pk];
-    }
-    try{
-      const r=await withTimeout(provCall("provSearch",pk,String(title||""),String(year||""),isTv),12000);
-      if(!r||!r.ok)throw new Error(r?.error||"provider search failed");
-      const list=r.items||[];
-      const want=nrm(title),yr=String(year||"").slice(0,4);
-      const scored=list.map(it=>{
-        const nm=nrm(it.name||"");
-        let score=nm===want?10:(want&&nm.includes(want)?5:0);
-        if(yr&&String(it.year||"").slice(0,4)===yr)score+=4;
-        if(typeof D!=="undefined"&&D&&D.type==="series"&&it.isTv)score+=2;
-        if(typeof D!=="undefined"&&D&&D.type==="movie"&&!it.isTv)score+=2;
-        return {it,score};
-      }).sort((a,b)=>b.score-a.score);
-      const out=scored.filter(x=>x.score>=5).slice(0,3).map(({it})=>({
-        provider:pk,pname:p.n,pkey:pk,lang:(it.langs&&it.langs[0]&&it.langs[0].name)||"Original",
-        resId:(it.langs&&it.langs[0]&&it.langs[0].id)||"",subjectId:String(it.id),
-        detailPath:"",isTv:it.isTv?1:0,fallbackSubjectId:"",fallbackDetailPath:""
-      }));
-      cache[pk]=out;PROV_ERR[pk]="";
-      const added=mergeVersIntoD(out);
-      if(onChunk)try{onChunk(out,added)}catch(_){}
-      return out;
-    }catch(e){PROV_ERR[pk]=String(e&&e.message||e).slice(0,80);return []}
-  });
-  await Promise.allSettled(nativeJobs);
-  return (typeof D!=="undefined"&&D&&D.vers&&D.vers.length)?D.vers:null;
+  return null;
 }
 
 async function resolveProviderForTitle(title,year){
@@ -1823,25 +1779,7 @@ async function resolveProviderForTitle(title,year){
 }
 
 async function requestPlay(v,withEpisode,se,ep,isDl){
-  if(!v||!v.provider)return null;
-  const sc=(typeof D!=="undefined"&&D)?(D._streamCache=D._streamCache||{}):null;
-  const ck=sc?streamCacheKey(v,withEpisode?(se||0):0,withEpisode?(ep||0):0,!!isDl):"";
-  if(sc&&ck&&ck in sc)return sc[ck];
-  let out=null;
-  {
-    try{
-      const r=await provCall("provStreams",v.provider,String(v.subjectId||""),v.isTv?1:0,withEpisode?(se||1):1,withEpisode?(ep||1):1,String(v.resId||""));
-      if(!r||!r.ok){PROV_ERR[v.provider]=(r&&r.error)||"no response";out=null}
-      else{
-        PROV_ERR[v.provider]="";
-        const subs=(r.subs||[]).filter(c=>c&&c.url);
-        const streams=(r.streams||[]).map(s=>({...s,langs:s.langs||v.lang||"",subtitles:subs,_caps:subs}));
-        out={code:0,data:{hasResource:true,streams}};
-      }
-    }catch(e){PROV_ERR[v.provider]=String(e&&e.message||e).slice(0,80);out=null}
-  }
-  if(sc&&ck&&good(out))sc[ck]=out;
-  return out;
+  return null;
 }
 const nativeSrcMeta=x=>({name:x.name||"",file:x.file||"",provider:(PB&&PB.pname)||"",langs:x.langs||"",size:x.size||"",tags:x.tags||"",ext:x.ext||""});
 
@@ -1945,7 +1883,7 @@ async function play(se,ep){
   try{
     let winR=null,winV=null;
     const withT=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);
-    // 1. Check already-verified playable providers first (Castle 1st, MovieBox Web 2nd)
+    // 1. Check already-verified playable providers first
     const prePlayable=getPlayableVers(se,ep);
     for(const cand of prePlayable){
       const r=await requestPlay(cand,true,se,ep);
@@ -1955,7 +1893,7 @@ async function play(se,ep){
     if(!winR){
       const tryList=async(list)=>{
         const ordered=sortVersByPriority(list);
-        // Try Castle & MovieBox Web in order first, then concurrent batch
+        // Try the preferred providers in order first, then concurrent batch
         for(const cand of ordered.filter(x=>provPriority(x)<2)){
           try{
             const r=await withT(requestPlay(cand,true,se,ep),6500);
@@ -2230,7 +2168,7 @@ $("#dlList").onclick=async e=>{
 
 // ---------- download selection sheet ----------
 // requestPlay() / getCaps() / resolveProviderForTitle() are untouched. DLN below only READS whatever a
-// provider returned and converts it into one common record, so no provider (Castle included) is the template.
+// provider returned and converts it into one common record, so no provider is the template.
 var DL_DIAG=window.__DL_DIAG=window.__DL_DIAG||[];
 var DLN=(function(){
   const HTTP=/^https?:\/\//i;
@@ -2981,11 +2919,9 @@ async function getCaps(x){
 (function(){
   try{
     if(localStorage.getItem("legacy_providers_cleaned_v1"))return;
-    const off=JSON.parse(localStorage.getItem("provOff1")||"[]");
-    if(Array.isArray(off))localStorage.setItem("provOff1",JSON.stringify(off.filter(k=>k==="castle"||k==="movieboxweb")));
     const c=JSON.parse(localStorage.getItem("cfg2")||"null");
     if(c&&typeof c==="object"){delete c.base;delete c.proxy;localStorage.setItem("cfg2",JSON.stringify(c))}
-    ["addons1","prov_moviebox","prov_castle","prov_mobile","prov_web","prov_showbox","prov_4k","sb_cookie"].forEach(k=>localStorage.removeItem(k));
+    ["provOff1","addons1","prov_moviebox","prov_castle","prov_mobile","prov_web","prov_showbox","prov_4k","sb_cookie"].forEach(k=>localStorage.removeItem(k));
     Object.keys(localStorage).filter(k=>/^vega/i.test(k)).forEach(k=>localStorage.removeItem(k));
     localStorage.setItem("legacy_providers_cleaned_v1","1");
   }catch(e){}
