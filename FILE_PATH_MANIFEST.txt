@@ -16,6 +16,7 @@ app/src/main/java/com/moviebox/app/providers/CastleNetworkClient.kt  <-  app__sr
 app/src/main/java/com/moviebox/app/providers/ExternalSources.kt  <-  app__src__main__java__com__moviebox__app__providers__ExternalSources.kt
 app/src/main/java/com/moviebox/app/providers/LocalPlaylistServer.kt  <-  app__src__main__java__com__moviebox__app__providers__LocalPlaylistServer.kt
 app/src/main/java/com/moviebox/app/providers/MovieBoxWebClient.kt  <-  app__src__main__java__com__moviebox__app__providers__MovieBoxWebClient.kt
+app/src/main/java/com/moviebox/app/providers/MovieBoxProClient.kt  <-  app__src__main__java__com__moviebox__app__providers__MovieBoxProClient.kt
 app/src/main/java/com/moviebox/app/providers/PlaylistParser.kt  <-  app__src__main__java__com__moviebox__app__providers__PlaylistParser.kt
 app/src/main/java/com/moviebox/app/providers/ProviderHub.kt  <-  app__src__main__java__com__moviebox__app__providers__ProviderHub.kt
 app/src/main/java/com/moviebox/app/providers/ProviderModels.kt  <-  app__src__main__java__com__moviebox__app__providers__ProviderModels.kt
