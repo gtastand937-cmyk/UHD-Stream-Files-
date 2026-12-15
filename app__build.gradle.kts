@@ -26,7 +26,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
-    // Provider integration (AnyFilm providers): plain OkHttp + org.json, no Retrofit/Moshi/KSP needed
+    // Provider integration: plain OkHttp + org.json, no Retrofit/Moshi/KSP needed
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation("org.jsoup:jsoup:1.18.1")

@@ -26,10 +26,10 @@ object ProviderHub {
     fun init(context: Context) {
         if (ready) return
         appCtx = context.applicationContext
-        // drop the episode cache left behind by the removed MX Player provider
-        try { context.applicationContext.deleteSharedPreferences("mxplayer_ep_cache") } catch (_: Throwable) {}
-        // drop data left behind by the removed MovieBox provider
-        try { context.applicationContext.deleteSharedPreferences("uhd_prov_moviebox") } catch (_: Throwable) {}
+        // drop stored data of providers that no longer exist
+        for (name in listOf("mxplayer_ep_cache", "uhd_prov_moviebox")) {
+            try { context.applicationContext.deleteSharedPreferences(name) } catch (_: Throwable) {}
+        }
         ready = true
     }
 

@@ -10,7 +10,7 @@ import java.net.UnknownHostException
 /**
  * DNS used only by the provider clients. Tries the system resolver first and falls back to
  * Cloudflare / Google DNS-over-HTTPS when a host cannot be resolved (some ISPs block provider hosts).
- * Replaces AnyFilm's settings-driven AppDohDns so no AnyFilm preferences class is needed.
+ * DNS-over-HTTPS resolver used by the native HTTP clients.
  */
 object AppDohDns : Dns {
     private val bootstrap by lazy { OkHttpClient.Builder().build() }

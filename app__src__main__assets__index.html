@@ -2977,36 +2977,17 @@ async function getCaps(x){
   return [];
 }
 
-// ---- one-time cleanup of data left behind by the removed MovieBox provider ----
+// ---- one-time cleanup of stored data from providers that no longer exist ----
 (function(){
   try{
-    if(localStorage.getItem("moviebox_removed_v1"))return;
+    if(localStorage.getItem("legacy_providers_cleaned_v1"))return;
     const off=JSON.parse(localStorage.getItem("provOff1")||"[]");
-    if(Array.isArray(off))localStorage.setItem("provOff1",JSON.stringify(off.filter(k=>k!=="moviebox")));
+    if(Array.isArray(off))localStorage.setItem("provOff1",JSON.stringify(off.filter(k=>k==="castle"||k==="movieboxweb")));
     const c=JSON.parse(localStorage.getItem("cfg2")||"null");
     if(c&&typeof c==="object"){delete c.base;delete c.proxy;localStorage.setItem("cfg2",JSON.stringify(c))}
-    localStorage.removeItem("prov_moviebox");
-    localStorage.setItem("moviebox_removed_v1","1");
-  }catch(e){}
-})();
-// ---- one-time cleanup of data left behind by the removed streaming providers (provider keys only) ----
-(function(){
-  try{
-    if(localStorage.getItem("providers_removed_v1"))return;
-    ["vega_sources_v1","vega_installed_v1","vega_enable_all_v2","vega_core4_v1","vega_base_override_v1",
-     "prov_castle","prov_mobile","prov_web","prov_showbox","prov_4k","sb_cookie"].forEach(k=>localStorage.removeItem(k));
-    Object.keys(localStorage).filter(k=>k.indexOf("vega_mod:")===0).forEach(k=>localStorage.removeItem(k));
-    localStorage.setItem("providers_removed_v1","1");
-  }catch(e){}
-  try{if(window.indexedDB)indexedDB.deleteDatabase("vega_modules_v1")}catch(e){}
-})();
-// ---- one-time cleanup of data left behind by the removed Vega providers and Stremio add-ons ----
-(function(){
-  try{
-    if(localStorage.getItem("vega_addons_removed_v1"))return;
-    ["vegaEnabled2","vega_manifest_v1","vega_urls_v1","addons1"].forEach(k=>localStorage.removeItem(k));
+    ["addons1","prov_moviebox","prov_castle","prov_mobile","prov_web","prov_showbox","prov_4k","sb_cookie"].forEach(k=>localStorage.removeItem(k));
     Object.keys(localStorage).filter(k=>/^vega/i.test(k)).forEach(k=>localStorage.removeItem(k));
-    localStorage.setItem("vega_addons_removed_v1","1");
+    localStorage.setItem("legacy_providers_cleaned_v1","1");
   }catch(e){}
   try{if(window.indexedDB)indexedDB.deleteDatabase("vega_modules_v1")}catch(e){}
 })();

@@ -12,7 +12,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /**
- * MovieBox Web adapter ported from the user's supplied Vega provider files:
+ * MovieBox Web adapter:
  * catalog.ts, posts.ts, meta.ts, episodes.ts, stream.ts and utils.ts.
  *
  * The adapter returns UHD Stream's existing provider JSON contract so the current

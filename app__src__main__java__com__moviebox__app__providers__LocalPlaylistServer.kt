@@ -9,7 +9,7 @@ import kotlin.concurrent.thread
 
 /**
  * Tiny loopback HTTP server that serves Castle's in-memory HLS playlists to the existing ExoPlayer
- * (AnyFilm intercepted these inside its own player; UHD Stream's player is left untouched, so the
+ * (UHD Stream's player is left untouched, so the
  * playlist is exposed on 127.0.0.1 instead). Only ever bound to loopback.
  */
 object LocalPlaylistServer {
