@@ -1408,6 +1408,7 @@ async function load(){
       if(!term){g.innerHTML='<div class="msg">Type a title to search.</div>';end=true;busy=false;$("#more").hidden=true;return}
       const allSearchSources=[
         {k:"tmdb",fn:()=>tmdbGet(`/search/multi?query=${encodeURIComponent(term)}&page=1`).then(d=>(d.results||[]).filter(x=>(x.media_type==="movie"||x.media_type==="tv")&&x.poster_path).map(x=>tmdbCard(x,"")))},
+        ...PROVS.filter(p=>!OFF.has(p.k)).map(p=>({k:p.k,fn:()=>nativeSearch(p.k,term)})),
         ...vegaEn.map(vp=>({k:"vega:"+vp.value,fn:()=>VegaHub.search(vp.value,term,1).then(r=>(r.items||[]).map(x=>providerCard(x,"vega:"+vp.value)))}))
       ];
       jobs=allSearchSources.map(s=>s.fn());
@@ -1833,7 +1834,7 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 
 // ---- streaming providers: Castle (native Kotlin, via the Android bridge) ----
 // Each provider is searched and resolved independently; one failing never affects the others.
-const PROVS=[{k:"castle",n:"Castle"},{k:"movieboxweb",n:"MovieBox Web"},{k:"movieboxpro",n:"MovieBox Pro"}];
+const PROVS=[{k:"castle",n:"Castle"},{k:"movieboxweb",n:"MovieBox"}];
 const PROV_ERR={};
 const provWhy=()=>{const e=Object.entries(PROV_ERR).filter(([,v])=>v).slice(-2);return e.length?" "+e.map(([k,v])=>provLabel(k)+": "+v).join(" · "):""};
 function provCall(method,...args){
@@ -1890,6 +1891,38 @@ async function resolveProvidersStreaming(title,year,onChunk){
   const cache=(typeof D!=="undefined"&&D)?(D._provCache=D._provCache||{}):{};
   const withTimeout=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out")),ms))]);
   const enabled=(window.VegaHub?VegaHub.getEnabledProviders():[]);
+  const nativeEnabled=PROVS.filter(p=>!OFF.has(p.k));
+  const nativeJobs=nativeEnabled.map(async p=>{
+    const pk=p.k;
+    if(cache[pk]){
+      const added=mergeVersIntoD(cache[pk]);
+      if(onChunk)try{onChunk(cache[pk],added)}catch(_){}
+      return cache[pk];
+    }
+    try{
+      const r=await withTimeout(provCall("provSearch",pk,String(title||""),String(year||""),isTv),12000);
+      if(!r||!r.ok)throw new Error(r?.error||"provider search failed");
+      const list=r.items||[];
+      const want=nrm(title),yr=String(year||"").slice(0,4);
+      const scored=list.map(it=>{
+        const nm=nrm(it.name||"");
+        let score=nm===want?10:(want&&nm.includes(want)?5:0);
+        if(yr&&String(it.year||"").slice(0,4)===yr)score+=4;
+        if(typeof D!=="undefined"&&D&&D.type==="series"&&it.isTv)score+=2;
+        if(typeof D!=="undefined"&&D&&D.type==="movie"&&!it.isTv)score+=2;
+        return {it,score};
+      }).sort((a,b)=>b.score-a.score);
+      const out=scored.filter(x=>x.score>=5).slice(0,3).map(({it})=>({
+        provider:pk,pname:p.n,pkey:pk,lang:(it.langs&&it.langs[0]&&it.langs[0].name)||"Original",
+        resId:(it.langs&&it.langs[0]&&it.langs[0].id)||"",subjectId:String(it.id),
+        detailPath:"",isTv:it.isTv?1:0,fallbackSubjectId:"",fallbackDetailPath:""
+      }));
+      cache[pk]=out;PROV_ERR[pk]="";
+      const added=mergeVersIntoD(out);
+      if(onChunk)try{onChunk(out,added)}catch(_){}
+      return out;
+    }catch(e){PROV_ERR[pk]=String(e&&e.message||e).slice(0,80);return []}
+  });
   const jobs=enabled.map(async vp=>{
     const pk="vega:"+vp.value;
     if(cache[pk]){
@@ -1940,7 +1973,7 @@ async function resolveProvidersStreaming(title,year,onChunk){
       return out;
     }catch(e){PROV_ERR[pk]=String(e&&e.message||e).slice(0,80);return []}
   });
-  await Promise.allSettled(jobs);
+  await Promise.allSettled([...jobs,...nativeJobs]);
   return (typeof D!=="undefined"&&D&&D.vers&&D.vers.length)?D.vers:null;
 }
 
