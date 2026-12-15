@@ -7,34 +7,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Entry point for user-added sources (Stremio add-ons and M3U playlists). Blocking: call off the
- * main thread. Nothing here throws; failures come back as {"ok":false,"error":...}, so one broken
- * add-on or playlist never affects another source.
+ * Entry point for user-added M3U playlists (Live TV). Blocking: call off the main thread.
+ * Nothing here throws; failures come back as {"ok":false,"error":...}, so one broken playlist
+ * never affects another.
  */
 object ExternalSources {
-    private const val MAX_JSON = 3 * 1024 * 1024
     private const val MAX_PLAYLIST = 15 * 1024 * 1024
     private const val USER_AGENT = "UHDStream/1.0 (Android)"
-
-    fun addonManifest(rawUrl: String): String = guarded {
-        val url = StremioAddons.normalizeManifestUrl(rawUrl)
-        JSONObject().put("ok", true).put("addon", StremioAddons.parseManifest(get(url, MAX_JSON).second, url))
-    }
-
-    fun addonStreams(manifestUrl: String, addonName: String, type: String, videoId: String, wantSubs: Boolean): String = guarded {
-        val result = StremioAddons.parseStreams(get(StremioAddons.endpoint(manifestUrl, "stream", type, videoId), MAX_JSON).second, addonName)
-        check(result.streams.length() > 0) {
-            if (result.skipped > 0) "only torrent or external-page streams, which this app doesn't play"
-            else "no streams for this title"
-        }
-        if (wantSubs) {
-            // Subtitles are optional: a failure here must not lose the streams
-            try {
-                StremioAddons.parseSubtitles(get(StremioAddons.endpoint(manifestUrl, "subtitles", type, videoId), MAX_JSON).second, result.subs)
-            } catch (_: Exception) {}
-        }
-        JSONObject().put("ok", true).put("streams", result.streams).put("subs", result.subs)
-    }
 
     /** Pass either a playlist [url], or the [text] of a file the user picked. */
     fun playlist(url: String, text: String): String = guarded {

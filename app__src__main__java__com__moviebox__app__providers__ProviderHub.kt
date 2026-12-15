@@ -18,7 +18,6 @@ object ProviderHub {
     private const val TAG = "ProviderHub"
     const val CASTLE = "castle"
     const val MOVIEBOX_WEB = "movieboxweb"
-    const val MOVIEBOX_PRO = "movieboxpro"
 
     @Volatile private var ready = false
     @Volatile private var appCtx: Context? = null
@@ -88,13 +87,6 @@ object ProviderHub {
                 val found = result.optJSONArray("items") ?: JSONArray()
                 for (i in 0 until found.length()) out.put(found.getJSONObject(i))
             }
-            MOVIEBOX_PRO -> {
-                val found = MovieBoxProClient.search(title, year, isTv)
-                for (i in 0 until found.length()) {
-                    val item = found.getJSONObject(i)
-                    if (filterSubject(item.optString("name"), item.optString("year"), item.optBoolean("isTv"), title, year, isTv)) out.put(item)
-                }
-            }
             else -> throw IllegalArgumentException("unknown provider $provider")
         }
         val result = JSONObject().put("ok", true).put("items", out)
@@ -152,16 +144,6 @@ object ProviderHub {
             }
             MOVIEBOX_WEB -> {
                 val result = MovieBoxWebClient.streams(subjectId, se, ep, resourceId)
-                val returnedStreams = result.optJSONArray("streams") ?: JSONArray()
-                val returnedSubs = result.optJSONArray("subs") ?: JSONArray()
-                for (i in 0 until returnedStreams.length()) streams.put(returnedStreams.getJSONObject(i))
-                for (i in 0 until returnedSubs.length()) {
-                    val c = returnedSubs.getJSONObject(i)
-                    subs.put(subJson(c.optString("url"), c.optString("lan"), c.optString("lanName")))
-                }
-            }
-            MOVIEBOX_PRO -> {
-                val result = MovieBoxProClient.streams(subjectId, se, ep)
                 val returnedStreams = result.optJSONArray("streams") ?: JSONArray()
                 val returnedSubs = result.optJSONArray("subs") ?: JSONArray()
                 for (i in 0 until returnedStreams.length()) streams.put(returnedStreams.getJSONObject(i))

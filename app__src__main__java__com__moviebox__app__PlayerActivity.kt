@@ -83,7 +83,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var sources: List<Triple<String, String, Int>> // url, type, quality
     private var subs: List<Triple<String, String, String>> = emptyList()
-    // Per-stream request headers supplied by external (Vega) providers, keyed by stream URL
+    // Per-stream request headers supplied by the providers, keyed by stream URL
     private val urlHeaders = HashMap<String, Map<String, String>>()
     // Extra display info per stream URL (file name, size, provider, Dolby/HDR tags, container)
     private val srcInfo = HashMap<String, JSONObject>()
@@ -839,9 +839,6 @@ class PlayerActivity : AppCompatActivity() {
         if (v.pname.isNotEmpty()) return v.pname
         return when (v.provider) {
             "castle" -> "Castle"
-            "showbox" -> "Showbox"
-            "4khdhub" -> "4KHDHub"
-            "vega" -> v.lang.substringBefore(" (Vega)")
             else -> v.provider.replaceFirstChar { it.uppercase() }
         }
     }
@@ -860,7 +857,7 @@ class PlayerActivity : AppCompatActivity() {
         val firstOf = keys.map { k -> dubVers.first { keyOf(it) == k } }
         val labels = firstOf.map { v ->
             val group = dubVers.filter { keyOf(it) == keyOf(v) }
-            val langs = group.map { if (it.provider == "vega") it.lang.substringAfter(" · ", "") else it.lang }
+            val langs = group.map { it.lang }
                 .filter { it.isNotEmpty() }.distinct().joinToString(", ")
             nameOf(v) + (if (group.size > 1) "  (${group.size} versions)" else "") +
                 (if (langs.isNotEmpty()) "\n$langs" else "")

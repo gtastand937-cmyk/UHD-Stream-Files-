@@ -196,42 +196,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Generic native HTTP for Vega provider code: any method, any Content-Type, error bodies preserved.
-        // Result goes back through the same window.__nat(id, status, base64) callback as httpGet/httpPost.
-        @JavascriptInterface
-        fun httpRequest(id: Int, method: String, url: String, headersJson: String, bodyStr: String) {
-            thread {
-                var status = 0
-                var body = ByteArray(0)
-                try {
-                    val verb = method.uppercase()
-                    val c = URL(url).openConnection() as HttpURLConnection
-                    c.requestMethod = verb
-                    c.connectTimeout = 15000
-                    c.readTimeout = 20000
-                    c.instanceFollowRedirects = true
-                    c.setRequestProperty("User-Agent", UA)
-                    c.setRequestProperty("Accept", "text/html,application/json,*/*")
-                    val h = JSONObject(headersJson)
-                    h.keys().forEach { k -> c.setRequestProperty(k, h.optString(k)) }
-                    if (bodyStr.isNotEmpty() && verb != "GET" && verb != "HEAD") {
-                        c.doOutput = true
-                        c.outputStream.use { os -> os.write(bodyStr.toByteArray(Charsets.UTF_8)) }
-                    }
-                    status = c.responseCode
-                    val stream = if (status in 200..299) c.inputStream else c.errorStream
-                    body = readCapped(stream)
-                } catch (e: Exception) {
-                    status = 0
-                    body = (e.message ?: "Network error").toByteArray(Charsets.UTF_8)
-                }
-                val b64 = Base64.encodeToString(body, Base64.NO_WRAP)
-                runOnUiThread { web.evaluateJavascript("window.__nat($id,$status,'$b64')", null) }
-            }
-        }
-
-
-        private val vegaOkHttp by lazy {
+        private val dohHttp by lazy {
             okhttp3.OkHttpClient.Builder()
                 .dns(com.moviebox.app.providers.AppDohDns)
                 .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
@@ -241,14 +206,14 @@ class MainActivity : AppCompatActivity() {
                 .build()
         }
 
-        private val vegaOkHttpNoRedirect by lazy {
-            vegaOkHttp.newBuilder()
+        private val dohHttpNoRedirect by lazy {
+            dohHttp.newBuilder()
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .build()
         }
 
-        // Extended native HTTP for Vega provider runtime using OkHttp + AppDohDns (bypasses ISP DNS blocks).
+        // Extended native HTTP (used for TMDB) using OkHttp + AppDohDns (bypasses ISP DNS blocks).
         @JavascriptInterface
         fun httpRequestEx(id: Int, method: String, url: String, headersJson: String, bodyStr: String, followRedirects: Boolean) {
             thread {
@@ -276,7 +241,7 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         rb.method(verb, null)
                     }
-                    val client = if (followRedirects) vegaOkHttp else vegaOkHttpNoRedirect
+                    val client = if (followRedirects) dohHttp else dohHttpNoRedirect
                     client.newCall(rb.build()).execute().use { r ->
                         status = r.code
                         finalUrl = r.request.url.toString()
@@ -335,20 +300,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ---- User-added sources: Stremio add-ons and M3U playlists ----
+        // ---- User-added sources: M3U playlists (Live TV) ----
         // ExternalSources never throws; failures come back as {"ok":false,"error":...}.
-        @JavascriptInterface
-        fun addonManifest(id: Int, url: String) {
-            thread { provReply(id, com.moviebox.app.providers.ExternalSources.addonManifest(url)) }
-        }
-
-        @JavascriptInterface
-        fun addonStreams(id: Int, manifestUrl: String, addonName: String, type: String, videoId: String, wantSubs: Boolean) {
-            thread {
-                provReply(id, com.moviebox.app.providers.ExternalSources.addonStreams(manifestUrl, addonName, type, videoId, wantSubs))
-            }
-        }
-
         @JavascriptInterface
         fun loadPlaylist(id: Int, url: String, text: String) {
             thread { provReply(id, com.moviebox.app.providers.ExternalSources.playlist(url, text)) }
