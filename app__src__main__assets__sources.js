@@ -5,6 +5,7 @@ function loadJson(key,fallback){try{const v=JSON.parse(localStorage.getItem(key)
 function saveJson(key,v){try{localStorage.setItem(key,JSON.stringify(v));return true}catch(e){return false}}
 
 const OFF=new Set((loadJson("provOff1",[])||[]).filter(k=>k!=="moviebox"));
+window.__providerEnabled=k=>!OFF.has(k);
 let ADDONS=loadJson("addons1",[]);
 const addonKey=a=>"stremio:"+a.url;
 function provLabel(k){
