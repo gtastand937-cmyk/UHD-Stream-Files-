@@ -18,6 +18,8 @@ object ProviderHub {
     private const val TAG = "ProviderHub"
     const val CASTLE = "castle"
     const val MOVIEBOX_WEB = "movieboxweb"
+    const val MOVIEBOX_INTERNAL = "moviebox_internal"
+
 
     @Volatile private var ready = false
     @Volatile private var appCtx: Context? = null
@@ -82,6 +84,14 @@ object ProviderHub {
                     out.put(cand(s.id, s.name, s.year, s.isTvShow, s.poster, langs.map { lang(it.resourceId, it.name) }))
                 }
             }
+            MOVIEBOX_INTERNAL -> {
+                val found = MovieBoxProClient.search(title, year, isTv)
+                for (i in 0 until found.length()) {
+                    val item = found.getJSONObject(i)
+                    if (filterSubject(item.optString("name"), item.optString("year"), item.optBoolean("isTv"),
+                            title, year, isTv)) out.put(item)
+                }
+            }
             MOVIEBOX_WEB -> {
                 val result = MovieBoxWebClient.search(title, year, isTv)
                 val found = result.optJSONArray("items") ?: JSONArray()
@@ -141,6 +151,16 @@ object ProviderHub {
                         langs = langName(resourceId), size = ""))
                 }
                 info.subTitleList.forEach { subs.put(subJson(it.url, it.language, it.language)) }
+            }
+            MOVIEBOX_INTERNAL -> {
+                val result = MovieBoxProClient.streams(subjectId, season, episode)
+                val returnedStreams = result.optJSONArray("streams") ?: JSONArray()
+                val returnedSubs = result.optJSONArray("subs") ?: JSONArray()
+                for (i in 0 until returnedStreams.length()) streams.put(returnedStreams.getJSONObject(i))
+                for (i in 0 until returnedSubs.length()) {
+                    val c = returnedSubs.getJSONObject(i)
+                    subs.put(subJson(c.optString("url"), c.optString("lan"), c.optString("lanName")))
+                }
             }
             MOVIEBOX_WEB -> {
                 val result = MovieBoxWebClient.streams(subjectId, se, ep, resourceId)

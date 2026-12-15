@@ -5,20 +5,22 @@ function loadJson(key,fallback){try{const v=JSON.parse(localStorage.getItem(key)
 function saveJson(key,v){try{localStorage.setItem(key,JSON.stringify(v));return true}catch(e){return false}}
 
 const OFF=new Set((loadJson("provOff1",[])||[]));
+window.PROVIDER_OFF=OFF;
 function provLabel(k){
-  const p=PROVS.find(x=>x.k===k);return p?p.n:k;
+  const p=PROVS.find(x=>x.id===k);return p?p.pname:k;
 }
 
 // ---- settings ----
 const swRow=(attr,id,name,note,on,extra)=>`<div class="set-row"><div class="set-row-text"><b>${esc(name)}</b>${note?`<small>${esc(note)}</small>`:""}</div>${extra||""}<button class="set-switch${on?" on":""}" ${attr}="${esc(id)}" role="switch" aria-checked="${!!on}" aria-label="${esc(name)}"></button></div>`;
 
 function renderSources(){
-  $("#provList").innerHTML=PROVS.map(p=>swRow("data-prov",p.k,p.n,"",!OFF.has(p.k))).join("");
+  const list=$("#provList");if(!list)return;
+  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,p.id==="moviebox_internal"?"Built-in MovieBox streaming and downloads":"Streaming provider",!OFF.has(p.id))).join("");
 }
-$("#provList").onclick=e=>{
+const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
   const k=e.target.dataset.prov;if(!k)return;
   OFF.has(k)?OFF.delete(k):OFF.add(k);
-  saveJson("provOff1",[...OFF]);renderSources();
+  saveJson("provOff1",[...OFF]);window.PROVIDER_OFF=OFF;renderSources();
   // Refresh the catalogue immediately so enabled/disabled providers take effect
   // without requiring an app restart.
   if(typeof reset==="function")reset();

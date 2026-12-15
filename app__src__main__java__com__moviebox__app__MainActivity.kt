@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         instance = this
+        com.moviebox.app.providers.ProviderHub.init(this)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
@@ -259,6 +260,23 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { web.evaluateJavascript("window.__natEx($id,$status,'$b64',$hdrJson,$urlJson)", null) }
             }
         }
+
+        // Provider calls run off the UI thread and return through the same callback channel
+        // used by the existing WebView network bridge.
+        @JavascriptInterface
+        fun providerSearch(id: Int, provider: String, title: String, year: String, isTv: Int) {
+            thread {
+                provReply(id, com.moviebox.app.providers.ProviderHub.search(provider, title, year, isTv))
+            }
+        }
+
+        @JavascriptInterface
+        fun providerStreams(id: Int, provider: String, subjectId: String, isTv: Int, season: Int, episode: Int, detailPath: String) {
+            thread {
+                provReply(id, com.moviebox.app.providers.ProviderHub.streams(provider, subjectId, isTv, season, episode, detailPath))
+            }
+        }
+
 
         // ---- User-added sources: M3U playlists (Live TV) ----
         // ExternalSources never throws; failures come back as {"ok":false,"error":...}.
