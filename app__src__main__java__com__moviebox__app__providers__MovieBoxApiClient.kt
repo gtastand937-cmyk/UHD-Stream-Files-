@@ -26,7 +26,7 @@ import javax.crypto.spec.SecretKeySpec
 object MovieBoxApiClient {
     private const val SECRET_OUTER_B64 = "NzZpUmwwN3MweFNOOWpxbUVXQXQ3OUVCSlp1bElRSXNWNjRGWnIyTw=="
     private const val MODERN_UA =
-        "com.community.mbox.in/50020130 (Linux; U; Android 14; en_IN; Pixel 8; Build/UD1A.230803.041; Cronet/145.0.7582.0)"
+        "com.community.mbox.in/50020140 (Linux; U; Android 14; en_IN; Pixel 8; Build/UD1A.230803.041; Cronet/145.0.7582.0)"
     private const val WEB_UA =
         "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36"
     private const val NATIVE_BASE = "https://api3.aoneroom.com"
@@ -90,8 +90,8 @@ object MovieBoxApiClient {
     }
 
     private fun clientInfo(): String = JSONObject()
-        .put("package_name", "com.community.mbox.in").put("version_name", "4.0.03.0920.03")
-        .put("version_code", 50020130).put("os", "android").put("os_version", "14")
+        .put("package_name", "com.community.mbox.in").put("version_name", "4.0.05.1214.03")
+        .put("version_code", 50020140).put("os", "android").put("os_version", "14")
         .put("device_id", deviceId).put("install_store", "official")
         .put("gaid", "1b2212c1-dadf-43c3-a0c8-bd6ce48ae22d").put("brand", "Google").put("model", "Pixel 8")
         .put("system_language", "en").put("net", "NETWORK_WIFI").put("region", "IN")
