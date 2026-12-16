@@ -21,12 +21,7 @@ app/src/main/res/values/themes.xml  <-  app__src__main__res__values__themes.xml
 build.gradle.kts  <-  build.gradle.kts
 gradle.properties  <-  gradle.properties
 settings.gradle.kts  <-  settings.gradle.kts
-app/src/main/assets/vega.js  <-  app__src__main__assets__vega.js
-app/src/main/java/com/moviebox/app/providers/CastleNetworkClient.kt  <-  app__src__main__java__com__moviebox__app__providers__CastleNetworkClient.kt
-app/src/main/java/com/moviebox/app/providers/LocalPlaylistServer.kt  <-  app__src__main__java__com__moviebox__app__providers__LocalPlaylistServer.kt
 app/src/main/java/com/moviebox/app/providers/MovieBoxProClient.kt  <-  app__src__main__java__com__moviebox__app__providers__MovieBoxProClient.kt
-app/src/main/java/com/moviebox/app/providers/MovieBoxWebClient.kt  <-  app__src__main__java__com__moviebox__app__providers__MovieBoxWebClient.kt
 app/src/main/java/com/moviebox/app/providers/ProviderHub.kt  <-  app__src__main__java__com__moviebox__app__providers__ProviderHub.kt
-app/src/main/java/com/moviebox/app/providers/ProviderModels.kt  <-  app__src__main__java__com__moviebox__app__providers__ProviderModels.kt
 app/src/main/java/com/moviebox/app/providers/StremioAddons.kt  <-  app__src__main__java__com__moviebox__app__providers__StremioAddons.kt
 app/src/main/java/com/moviebox/app/providers/MovieBoxApiClient.kt  <-  app__src__main__java__com__moviebox__app__providers__MovieBoxApiClient.kt

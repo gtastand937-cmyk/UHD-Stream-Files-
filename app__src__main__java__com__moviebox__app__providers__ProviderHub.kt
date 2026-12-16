@@ -2,7 +2,6 @@ package com.moviebox.app.providers
 
 import android.content.Context
 import android.util.Log
-import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,8 +15,6 @@ import org.json.JSONObject
  */
 object ProviderHub {
     private const val TAG = "ProviderHub"
-    const val CASTLE = "castle"
-    const val MOVIEBOX_WEB = "movieboxweb"
     const val MOVIEBOX_INTERNAL = "moviebox_internal"
     const val MOVIEBOX_API = "moviebox_api"
 
@@ -79,12 +76,6 @@ object ProviderHub {
     fun search(provider: String, title: String, year: String, isTv: Int): String = guarded {
         val out = JSONArray()
         when (provider) {
-            CASTLE -> runBlocking {
-                CastleNetworkClient.search(title).filter { filterSubject(it.name, it.year, it.isTvShow, title, year, isTv) }.take(2).forEach { s ->
-                    val langs = try { CastleNetworkClient.getDetail(s.id)?.resourceDetectors.orEmpty() } catch (_: Throwable) { emptyList() }
-                    out.put(cand(s.id, s.name, s.year, s.isTvShow, s.poster, langs.map { lang(it.resourceId, it.name) }))
-                }
-            }
             MOVIEBOX_INTERNAL -> {
                 val found = MovieBoxProClient.search(title, year, isTv)
                 for (i in 0 until found.length()) {
@@ -101,44 +92,9 @@ object ProviderHub {
                             title, year, isTv)) out.put(item)
                 }
             }
-            MOVIEBOX_WEB -> {
-                val result = MovieBoxWebClient.search(title, year, isTv)
-                val found = result.optJSONArray("items") ?: JSONArray()
-                for (i in 0 until found.length()) out.put(found.getJSONObject(i))
-            }
             else -> throw IllegalArgumentException("unknown provider $provider")
         }
         val result = JSONObject().put("ok", true).put("items", out)
-        result.toString()
-    }
-
-    /** Browse the native Castle catalogue; no third-party metadata catalogue is consulted. */
-    fun catalogue(provider: String, category: String, page: Int): String = guarded {
-        val sections = JSONArray()
-        when (provider) {
-            CASTLE -> runBlocking {
-                val categoryId = when (category) { "movies" -> 2; "series" -> 1; "anime" -> 5; else -> 0 }
-                val result = CastleNetworkClient.getCategorySections(categoryId, page.coerceAtLeast(1))
-                result.filter { it.type != "BANNER" }.forEach { sec ->
-                    val cards = JSONArray()
-                    sec.items.forEach { m ->
-                        cards.put(JSONObject().put("id", m.id).put("name", m.name)
-                            .put("year", m.year ?: "").put("isTv", m.isTvShow)
-                            .put("poster", m.poster).put("description", m.description)
-                            .put("genres", JSONArray(m.genres)))
-                    }
-                    if (cards.length() > 0) sections.put(JSONObject().put("title", sec.title)
-                        .put("type", sec.type).put("items", cards))
-                }
-            }
-            MOVIEBOX_WEB -> {
-                val result = MovieBoxWebClient.catalogue(category, page.coerceAtLeast(1))
-                val returned = result.optJSONArray("sections") ?: JSONArray()
-                for (i in 0 until returned.length()) sections.put(returned.getJSONObject(i))
-            }
-            else -> throw IllegalArgumentException("unknown provider $provider")
-        }
-        val result = JSONObject().put("ok", true).put("sections", sections)
         result.toString()
     }
 
@@ -151,16 +107,6 @@ object ProviderHub {
         val se = season.coerceAtLeast(1)
         val ep = episode.coerceAtLeast(1)
         when (provider) {
-            CASTLE -> {
-                val info = runBlocking { CastleNetworkClient.getPlayInfo(subjectId, ep, se, resourceId.ifBlank { null }) }
-                val hdr = JSONObject().put("User-Agent", "okhttp/4.9.0")
-                info.streamList.forEach { s ->
-                    val u = LocalPlaylistServer.urlFor(s.url) ?: s.url
-                    streams.put(streamJson(u, hint = "HLS", quality = s.quality, name = "Castle ${s.quality}", headers = hdr,
-                        langs = langName(resourceId), size = ""))
-                }
-                info.subTitleList.forEach { subs.put(subJson(it.url, it.language, it.language)) }
-            }
             MOVIEBOX_INTERNAL -> {
                 val result = MovieBoxProClient.streams(subjectId, season, episode)
                 val returnedStreams = result.optJSONArray("streams") ?: JSONArray()
@@ -181,23 +127,11 @@ object ProviderHub {
                     subs.put(subJson(c.optString("url"), c.optString("lan"), c.optString("lanName")))
                 }
             }
-            MOVIEBOX_WEB -> {
-                val result = MovieBoxWebClient.streams(subjectId, se, ep, resourceId)
-                val returnedStreams = result.optJSONArray("streams") ?: JSONArray()
-                val returnedSubs = result.optJSONArray("subs") ?: JSONArray()
-                for (i in 0 until returnedStreams.length()) streams.put(returnedStreams.getJSONObject(i))
-                for (i in 0 until returnedSubs.length()) {
-                    val c = returnedSubs.getJSONObject(i)
-                    subs.put(subJson(c.optString("url"), c.optString("lan"), c.optString("lanName")))
-                }
-            }
             else -> throw IllegalArgumentException("unknown provider $provider")
         }
         if (streams.length() == 0) throw IllegalStateException("no playable streams returned")
         JSONObject().put("ok", true).put("streams", streams).put("subs", subs).toString()
     }
-
-    private fun langName(resourceId: String) = ""
 
     private fun digits(q: String): Int = q.filter { it.isDigit() }.toIntOrNull() ?: 0
 
