@@ -1234,18 +1234,6 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
 
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY && isMovie && !trailerChecked) {
-                    trailerChecked = true
-                    val dur = p.duration
-                    if (dur != C.TIME_UNSET && dur > 0L && dur < 600_000L) {
-                        Toast.makeText(this@PlayerActivity, "Only a trailer is available for this title", Toast.LENGTH_LONG).show()
-                        setResult(RESULT_OK, Intent().putExtra("trailerOf", detailPath))
-                        finish()
-                    }
-                }
-            }
-
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     info.visibility = View.GONE
