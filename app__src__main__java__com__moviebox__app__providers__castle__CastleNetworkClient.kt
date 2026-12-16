@@ -906,7 +906,26 @@ object CastleNetworkClient {
             }
         }
 
-        PlayInfo(streamList = streams, subTitleList = subtitles)
+        // Ask the server for each file's real size (left blank when it can't be known)
+        PlayInfo(streamList = streams.map { it.copy(size = fileSizeText(it.url)) }, subTitleList = subtitles)
+    }
+
+    private fun fileSizeText(url: String): String {
+        // A playlist's length is not the video's size
+        if (url.substringBefore("?").lowercase().endsWith(".m3u8")) return ""
+        return try {
+            val req = Request.Builder().url(url).head().header("User-Agent", "okhttp/4.9.0").build()
+            httpClient.newCall(req).execute().use { res ->
+                val type = res.header("Content-Type").orEmpty().lowercase()
+                val bytes = res.header("Content-Length")?.toLongOrNull() ?: 0L
+                when {
+                    !res.isSuccessful || bytes <= 0L -> ""
+                    type.startsWith("text/") || "mpegurl" in type || "json" in type -> ""
+                    bytes >= 1073741824L -> String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
+                    else -> String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
+                }
+            }
+        } catch (_: Exception) { "" }
     }
 
     private fun mapContentItem(item: JSONObject): MovieSubject? {
