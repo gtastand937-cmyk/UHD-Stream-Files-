@@ -1338,7 +1338,7 @@ function reset(){
 }
 const MOVIEBOX_INTERNAL_ENABLED_KEY="provider_moviebox_internal_enabled";
 function movieBoxInternalEnabled(){try{return localStorage.getItem(MOVIEBOX_INTERNAL_ENABLED_KEY)!=="0"}catch(_){return true}}
-function enabledNativeProviders(){return PROVS.filter(p=>p.id!=="moviebox_internal"||movieBoxInternalEnabled())}
+function enabledNativeProviders(){return PROVS.filter(p=>(p.id!=="moviebox_internal"||movieBoxInternalEnabled())&&!(window.PROVIDER_OFF&&window.PROVIDER_OFF.has(p.id)))}
 function renderProviderSettings(){
   const enabled=movieBoxInternalEnabled(),btn=$("#movieBoxInternalBtn"),desc=$("#movieBoxInternalDesc");
   if(btn){btn.classList.toggle("on",enabled);btn.setAttribute("aria-checked",enabled?"true":"false")}
@@ -1742,7 +1742,8 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 // MovieBox is the preferred playback/download resolver. Its API is never used as a catalogue.
 const PROVS=[
   {id:"moviebox_internal",pname:"MovieBox Internal",primary:true},
-  {id:"moviebox_api",pname:"MovieBox API"}
+  {id:"moviebox_api",pname:"MovieBox API"},
+  {id:"castle_tv",pname:"Castle TV"}
 ];
 const PROV_ERR={};
 const provLabel=k=>(PROVS.find(x=>x.id===k)||{}).pname||String(k);
@@ -1760,6 +1761,7 @@ const provPriority=v=>{
   const p=String(v&&v.provider||"");
   if(p==="moviebox_internal")return 0;
   if(p==="moviebox_api")return 1;
+  if(p==="castle_tv")return 2;
   return 9;
 };
 const sortVersByPriority=arr=>arr.slice().sort((a,b)=>provPriority(a)-provPriority(b));
@@ -1833,7 +1835,7 @@ async function requestPlay(v,withEpisode,se,ep,isDl){
   const key=streamCacheKey(v,se,ep,isDl);
   if(window.__providerStreamCache&&window.__providerStreamCache[key])return window.__providerStreamCache[key];
   const r=await provCall("providerStreams",String(v.provider),String(v.subjectId),v.isTv?1:0,
-    Number(se)||0,Number(ep)||0,String(v.detailPath||""));
+    Number(se)||0,Number(ep)||0,String(v.lang||v.detailPath||""));
   if(!r||!r.ok)return {code:1,data:{hasResource:false,streams:[],error:r&&r.error||"No streams returned"}};
   const streams=Array.isArray(r.streams)?r.streams:[];
   const subs=Array.isArray(r.subs)?r.subs:[];
