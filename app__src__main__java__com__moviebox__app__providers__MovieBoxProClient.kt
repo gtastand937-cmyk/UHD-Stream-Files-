@@ -35,6 +35,7 @@ object MovieBoxProClient {
         .followRedirects(true)
         .build()
     @Volatile private var token: String = ""
+    private val deviceId: String = java.util.UUID.randomUUID().toString().replace("-", "")
     @Volatile private var userId: String = ""
     @Volatile private var activeHost = 0
 
@@ -62,7 +63,7 @@ object MovieBoxProClient {
 
     private fun ensureGuest() {
         if (token.isNotBlank()) return
-        val result = request("POST", "$PREFIX/user-api/visitor-login", JSONObject())
+        val result = request("POST", "$PREFIX/user-api/visitor-login", JSONObject().put("deviceId", deviceId).put("device_id", deviceId))
         val data = result.optJSONObject("data") ?: JSONObject()
         val fresh = data.optString("token")
         if (result.optInt("code", -1) != 0 || fresh.isBlank()) {
@@ -95,7 +96,7 @@ object MovieBoxProClient {
                 .add("X-Client-Token", clientToken())
                 .add("X-Client-Status", "0")
                 .add("X-Play-Mode", "2")
-                .add("X-Client-Info", "{\"package_name\":\"com.community.oneroom\",\"version_name\":\"4.0.02\",\"version_code\":50020126,\"os\":\"android\",\"os_version\":\"14\",\"brand\":\"Android\",\"model\":\"UHD Stream\",\"system_language\":\"en\",\"region\":\"IN\",\"timezone\":\"Asia/Kolkata\",\"X-Play-Mode\":\"2\"}")
+                .add("X-Client-Info", "{\"package_name\":\"com.community.oneroom\",\"version_name\":\"4.0.02\",\"version_code\":50020126,\"os\":\"android\",\"os_version\":\"14\",\"brand\":\"Android\",\"model\":\"UHD Stream\",\"device_id\":\"$deviceId\",\"system_language\":\"en\",\"region\":\"IN\",\"timezone\":\"Asia/Kolkata\",\"X-Play-Mode\":\"2\"}")
                 .add("Referer", "${hosts[index]}/")
                 .add("X-Timestamp", ts)
                 .add("x-tr-signature", signature(method, pathAndQuery, body, ts))

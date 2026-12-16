@@ -156,6 +156,6 @@ object ProviderHub {
         block()
     } catch (t: Throwable) {
         Log.w(TAG, "provider call failed", t)
-        JSONObject().put("ok", false).put("error", (t.message ?: t.javaClass.simpleName).take(160)).toString()
+        JSONObject().put("ok", false).put("error", (t.message ?: t.javaClass.simpleName).take(700)).toString()
     }
 }

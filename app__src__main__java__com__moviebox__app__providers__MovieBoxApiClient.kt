@@ -33,8 +33,8 @@ object MovieBoxApiClient {
     private const val BOOTSTRAP_PATH =
         "/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1"
     private val BOOTSTRAP_HOSTS = listOf(
-        "https://apig.inmoviebox.com", "https://api3.aoneroom.com",
-        "https://api6.aoneroom.com", "https://api5.aoneroom.com"
+        "https://api3.aoneroom.com", "https://api6.aoneroom.com",
+        "https://api5.aoneroom.com", "https://apig.inmoviebox.com"
     )
     private const val ACCEPT = "application/json"
     private const val CONTENT_TYPE = "application/json"
@@ -57,6 +57,9 @@ object MovieBoxApiClient {
         .callTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
+
+    private val fastHttp = http.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS).readTimeout(7, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
 
     private val webHttp = http.newBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -147,7 +150,7 @@ object MovieBoxApiClient {
             try {
                 val url = host + BOOTSTRAP_PATH
                 val req = Request.Builder().url(url).headers(authHeaders("GET", url, null, false)).get().build()
-                http.newCall(req).execute().use { resp ->
+                fastHttp.newCall(req).execute().use { resp ->
                     val xUser = resp.header("x-user")
                     val fresh = if (xUser != null) JSONObject(xUser).optString("token") else ""
                     if (fresh.isNotBlank()) { token = fresh; return token }
@@ -160,7 +163,7 @@ object MovieBoxApiClient {
                 val body = "{}"
                 val req = Request.Builder().url(url).headers(authHeaders("POST", url, body, false))
                     .post(body.toRequestBody(CONTENT_TYPE.toMediaType())).build()
-                http.newCall(req).execute().use { resp ->
+                fastHttp.newCall(req).execute().use { resp ->
                     val raw = resp.body?.string().orEmpty()
                     val xUser = resp.header("x-user")
                     var fresh = if (xUser != null) JSONObject(xUser).optString("token") else ""

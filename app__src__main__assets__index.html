@@ -1814,7 +1814,7 @@ async function resolveProvidersStreaming(title,year,onChunk){
       if(items.length&&typeof onChunk==="function")onChunk(items);
       return items;
     }catch(e){
-      PROV_ERR[p.id]=String(e&&e.message||e).slice(0,140);
+      PROV_ERR[p.id]=String(e&&e.message||e).slice(0,700);
       return [];
     }
   });
