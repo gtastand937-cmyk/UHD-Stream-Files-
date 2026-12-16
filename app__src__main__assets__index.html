@@ -950,13 +950,6 @@ document.addEventListener("DOMContentLoaded",()=>{
   <div class="set-group">
     <div class="set-title">Providers</div>
     <div class="cardbox">
-      <div class="set-row">
-        <div class="set-row-text">
-          <b>MovieBox Internal</b>
-          <small id="movieBoxInternalDesc">Built-in MovieBox provider for streaming and downloads</small>
-        </div>
-        <button class="set-switch on" id="movieBoxInternalBtn" role="switch" aria-checked="true" aria-label="MovieBox Internal"></button>
-      </div>
       <div id="provList"></div>
     </div>
   </div>
@@ -1077,8 +1070,6 @@ const DEF={wp:"",mp:"",base:"",proxy:""};
 const $=s=>document.querySelector(s);
 let cfg={...DEF};
 try{Object.assign(cfg,JSON.parse(localStorage.getItem("cfg2")||"{}"))}catch(e){}
-// drop any saved MovieBox host / proxy from older versions
-if(/moviebox/i.test(cfg.base||""))cfg.base="";if(/moviebox/i.test(cfg.proxy||""))cfg.proxy="";
 let CATALOG=[],cur=null,page=1,items=[],busy=false,end=false,mode="cat",SEEN_TITLES=new Set();
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -1337,14 +1328,7 @@ function reset(){
   LOAD_TOKEN++;busy=false;page=1;items=[];end=false;SEEN_TITLES=new Set();
   $("#grid").innerHTML="";$("#shelves").innerHTML="";$("#spotlight").hidden=true;$("#more").hidden=true;load();
 }
-const MOVIEBOX_INTERNAL_ENABLED_KEY="provider_moviebox_internal_enabled";
-function movieBoxInternalEnabled(){try{return localStorage.getItem(MOVIEBOX_INTERNAL_ENABLED_KEY)!=="0"}catch(_){return true}}
-function enabledNativeProviders(){return PROVS.filter(p=>(p.id!=="moviebox_internal"||movieBoxInternalEnabled())&&!(window.PROVIDER_OFF&&window.PROVIDER_OFF.has(p.id)))}
-function renderProviderSettings(){
-  const enabled=movieBoxInternalEnabled(),btn=$("#movieBoxInternalBtn"),desc=$("#movieBoxInternalDesc");
-  if(btn){btn.classList.toggle("on",enabled);btn.setAttribute("aria-checked",enabled?"true":"false")}
-  if(desc)desc.textContent=enabled?"Enabled — built-in provider for streaming and downloads":"Disabled — MovieBox will not be searched for streams or downloads";
-}
+function enabledNativeProviders(){return PROVS.filter(p=>!(window.PROVIDER_OFF&&window.PROVIDER_OFF.has(p.id)))}
 
 let LOAD_TOKEN=0;
 async function load(){
@@ -1740,10 +1724,7 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 
 // ---- built-in streaming providers ----
 // Each provider is searched and resolved independently; one failing never affects the others.
-// MovieBox is the preferred playback/download resolver. Its API is never used as a catalogue.
 const PROVS=[
-  {id:"moviebox_internal",pname:"MovieBox Internal",primary:true},
-  {id:"moviebox_api",pname:"MovieBox API"},
   {id:"castle_tv",pname:"Castle TV"}
 ];
 const PROV_ERR={};
@@ -1760,9 +1741,7 @@ function provCall(method,...args){
 }
 const provPriority=v=>{
   const p=String(v&&v.provider||"");
-  if(p==="moviebox_internal")return 0;
-  if(p==="moviebox_api")return 1;
-  if(p==="castle_tv")return 2;
+  if(p==="castle_tv")return 0;
   return 9;
 };
 const sortVersByPriority=arr=>arr.slice().sort((a,b)=>provPriority(a)-provPriority(b));
@@ -1958,21 +1937,6 @@ async function play(se,ep){
     }
     // 2. If not already verified, race search + stream resolution immediately without waiting for all 70 providers
     if(!winR){
-      const tryList=async(list)=>{
-        const ordered=sortVersByPriority(list);
-        // Try the preferred providers in order first, then concurrent batch
-        for(const cand of ordered.filter(x=>provPriority(x)<2)){
-          try{
-            const r=await withT(requestPlay(cand,true,se,ep),6500);
-            if(good(r)){markPlayableVer(cand,se,ep);return {r,v:cand}}
-          }catch(_){}
-        }
-        return null;
-      };
-      if(D.vers&&D.vers.length){
-        const hit=await tryList(D.vers);
-        if(hit){winR=hit.r;winV=hit.v}
-      }
       if(!winR){
         let resolvedFirst=null;
         const firstPromise=new Promise(resolve=>{
@@ -2901,7 +2865,7 @@ function switchNav(tab){
   $("#livePanel").hidden=tab!=="live";
   if(tab==="live")openLive();
   $("#setPanel").hidden=tab!=="settings";
-  if(tab==="settings"){renderProviderSettings();if(typeof renderSources==="function")try{renderSources()}catch(e){}}
+  if(tab==="settings"){if(typeof renderSources==="function")try{renderSources()}catch(e){}}
   clearInterval(DL_TIMER);DL_TIMER=null;
   if(tab==="downloads"){renderDownloads();DL_TIMER=setInterval(renderDownloads,700)}
 }
@@ -2920,16 +2884,6 @@ const pinLabel=()=>{
 };
 $("#pinBtn").onclick=()=>{const n=prompt("New PIN (4+ digits). Leave empty to remove.");if(n===null)return;PIN=n.trim();try{localStorage.setItem("pin1",PIN)}catch(e){}pinLabel()};
 pinLabel();
-const movieBoxInternalBtn=$("#movieBoxInternalBtn");
-if(movieBoxInternalBtn){
-  renderProviderSettings();
-  movieBoxInternalBtn.onclick=()=>{
-    const enabled=!movieBoxInternalEnabled();
-    try{localStorage.setItem(MOVIEBOX_INTERNAL_ENABLED_KEY,enabled?"1":"0")}catch(_){}
-    renderProviderSettings();
-    if(typeof reset==="function")reset();
-  };
-}
 const maxDlSel=$("#maxDlSel");
 if(maxDlSel){
   const curMax=(window.Android&&Android.getMaxConcurrentDownloads)?Android.getMaxConcurrentDownloads():+(localStorage.getItem("maxdl1")||1);
@@ -2998,7 +2952,7 @@ async function getCaps(x){
     if(localStorage.getItem("legacy_providers_cleaned_v1"))return;
     const c=JSON.parse(localStorage.getItem("cfg2")||"null");
     if(c&&typeof c==="object"){delete c.base;delete c.proxy;localStorage.setItem("cfg2",JSON.stringify(c))}
-    ["provOff1","addons1","prov_moviebox","prov_castle","prov_mobile","prov_web","prov_showbox","prov_4k","sb_cookie"].forEach(k=>localStorage.removeItem(k));
+    ["provOff1","addons1","prov_castle","prov_mobile","prov_web","prov_showbox","prov_4k","sb_cookie"].forEach(k=>localStorage.removeItem(k));
     Object.keys(localStorage).filter(k=>/^vega/i.test(k)).forEach(k=>localStorage.removeItem(k));
     localStorage.setItem("legacy_providers_cleaned_v1","1");
   }catch(e){}

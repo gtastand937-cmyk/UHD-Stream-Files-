@@ -1,6 +1,6 @@
 ## AnyFilm provider code
 
-The Castle TV provider implementation in `app/src/main/java/com/moviebox/app/providers/castle/` and MovieBox direct-search fallback in `app/src/main/java/com/moviebox/app/providers/movieboxanyfilm/` are adapted from the AnyFilm project (Copyright (c) 2026 solo12345689), licensed under the MIT License.
+The Castle TV provider implementation in `app/src/main/java/com/uhdstream/app/providers/castle/` is adapted from the AnyFilm project (Copyright (c) 2026 solo12345689), licensed under the MIT License.
 
 MIT License
 

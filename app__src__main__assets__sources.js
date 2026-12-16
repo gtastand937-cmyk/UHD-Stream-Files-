@@ -6,16 +6,13 @@ function saveJson(key,v){try{localStorage.setItem(key,JSON.stringify(v));return 
 
 const OFF=new Set((loadJson("provOff1",[])||[]));
 window.PROVIDER_OFF=OFF;
-function provLabel(k){
-  const p=PROVS.find(x=>x.id===k);return p?p.pname:k;
-}
 
 // ---- settings ----
 const swRow=(attr,id,name,note,on,extra)=>`<div class="set-row"><div class="set-row-text"><b>${esc(name)}</b>${note?`<small>${esc(note)}</small>`:""}</div>${extra||""}<button class="set-switch${on?" on":""}" ${attr}="${esc(id)}" role="switch" aria-checked="${!!on}" aria-label="${esc(name)}"></button></div>`;
 
 function renderSources(){
   const list=$("#provList");if(!list)return;
-  list.innerHTML=PROVS.filter(p=>p.id!=="moviebox_internal").map(p=>swRow("data-prov",p.id,p.pname,p.id==="moviebox_internal"?"Built-in MovieBox streaming and downloads":p.id==="moviebox_api"?"MovieBox API playback":p.id==="castle_tv"?"Castle TV streaming provider":"Streaming provider",!OFF.has(p.id))).join("");
+  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,p.id==="castle_tv"?"Castle TV streaming provider":"Streaming provider",!OFF.has(p.id))).join("");
 }
 const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
   const k=e.target.dataset.prov;if(!k)return;
