@@ -18,6 +18,7 @@ import com.uhdstream.app.providers.castle.CastleNetworkClient
 object ProviderHub {
     private const val TAG = "ProviderHub"
     const val CASTLE_TV = "castle_tv"
+    const val MOVIEBOX_WEB = "moviebox_web"
 
 
     @Volatile private var ready = false
@@ -92,6 +93,22 @@ object ProviderHub {
                         .put("langs", langs))
                 }
             }
+            MOVIEBOX_WEB -> {
+                for (item in MovieBoxNetworkClient.search(title, year, isTv)) {
+                    if (!filterSubject(item.title, item.year, item.isTv, title, year, isTv)) continue
+                    // One candidate per MovieBox audio/dub ID. The actual detail path is
+                    // retained separately for MovieBox's play and caption endpoints.
+                    val langs = JSONArray().put(lang("", item.language))
+                    out.put(JSONObject()
+                        .put("id", item.id)
+                        .put("name", item.title)
+                        .put("year", item.year)
+                        .put("isTv", item.isTv)
+                        .put("poster", item.poster)
+                        .put("detailPath", item.detailPath)
+                        .put("langs", langs))
+                }
+            }
             else -> throw IllegalArgumentException("unknown provider $provider")
         }
         val result = JSONObject().put("ok", true).put("items", out)
@@ -121,6 +138,11 @@ object ProviderHub {
                 for (item in result.subTitleList) {
                     subs.put(subJson(item.url, item.language, item.language))
                 }
+            }
+            MOVIEBOX_WEB -> {
+                val result = MovieBoxNetworkClient.streams(subjectId, isTv, season, episode, resourceId)
+                for (i in 0 until result.streams.length()) streams.put(result.streams.opt(i))
+                for (i in 0 until result.subtitles.length()) subs.put(result.subtitles.opt(i))
             }
             else -> throw IllegalArgumentException("unknown provider $provider")
         }

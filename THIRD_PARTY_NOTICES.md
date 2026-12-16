@@ -23,3 +23,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## MovieBox Web provider adapter
+
+The MovieBox Web adapter in `app/src/main/java/com/uhdstream/app/providers/MovieBoxNetworkClient.kt` was implemented for this project using the user-supplied `movieBoxWeb` provider source archive as a technical reference. The supplied archive did not include a license or copyright notice, so no license is asserted for that third-party provider code or service. MovieBox Web is an independently operated third-party service; use it only where you have the necessary rights and authorization.

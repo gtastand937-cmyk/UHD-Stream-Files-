@@ -12,7 +12,7 @@ const swRow=(attr,id,name,note,on,extra)=>`<div class="set-row"><div class="set-
 
 function renderSources(){
   const list=$("#provList");if(!list)return;
-  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,p.id==="castle_tv"?"Castle TV streaming provider":"Streaming provider",!OFF.has(p.id))).join("");
+  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,p.id==="castle_tv"?"Castle TV streaming provider":(p.id==="moviebox_web"?"MovieBox Web streaming provider":"Streaming provider"),!OFF.has(p.id))).join("");
 }
 const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
   const k=e.target.dataset.prov;if(!k)return;

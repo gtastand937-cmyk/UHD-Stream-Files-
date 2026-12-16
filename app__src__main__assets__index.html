@@ -1725,7 +1725,8 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 // ---- built-in streaming providers ----
 // Each provider is searched and resolved independently; one failing never affects the others.
 const PROVS=[
-  {id:"castle_tv",pname:"Castle TV"}
+  {id:"castle_tv",pname:"Castle TV"},
+  {id:"moviebox_web",pname:"MovieBox Web"}
 ];
 const PROV_ERR={};
 const provLabel=k=>(PROVS.find(x=>x.id===k)||{}).pname||String(k);
@@ -1742,6 +1743,7 @@ function provCall(method,...args){
 const provPriority=v=>{
   const p=String(v&&v.provider||"");
   if(p==="castle_tv")return 0;
+  if(p==="moviebox_web")return 1;
   return 9;
 };
 const sortVersByPriority=arr=>arr.slice().sort((a,b)=>provPriority(a)-provPriority(b));
