@@ -90,7 +90,7 @@ object MovieBoxApiClient {
     }
 
     private fun clientInfo(): String = JSONObject()
-        .put("package_name", "com.community.mbox.in").put("version_name", "4.0.05.1214.03")
+        .put("package_name", "com.community.mbox.in").put("version_name", "4.0.04.1127.03")
         .put("version_code", 50020140).put("os", "android").put("os_version", "14")
         .put("device_id", deviceId).put("install_store", "official")
         .put("gaid", "1b2212c1-dadf-43c3-a0c8-bd6ce48ae22d").put("brand", "Google").put("model", "Pixel 8")
@@ -231,6 +231,12 @@ object MovieBoxApiClient {
         if (u.contains("/")) u.substringAfterLast("/") else u
     } catch (_: Throwable) { "" }
 
+    private fun durTag(sec: Long): String {
+        if (sec <= 0) return ""
+        val h = sec / 3600; val m = (sec % 3600) / 60; val r = sec % 60
+        return " · " + if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
+    }
+
     private fun qualityOf(res: String): Int =
         listOf(2160, 1440, 1080, 720, 480, 360, 240).firstOrNull { res.contains(it.toString()) } ?: 0
 
@@ -270,6 +276,7 @@ object MovieBoxApiClient {
         if (list == null) return
         for (i in 0 until list.length()) {
             val st = list.optJSONObject(i) ?: continue
+            val dur = st.optLong("duration", 0L)
             val cookie = st.optString("signCookie").ifBlank { "" }
             var url = st.optString("url")
             var isDash = dash
@@ -290,7 +297,7 @@ object MovieBoxApiClient {
             }
             val size = st.optLong("size", 0L).let { if (it > 0) it.toString() else "" }
             out.put(streamRow(url, fmt, if (q > 0) q else if (isDash) 1080 else 0, res,
-                "MovieBox API $label ${if (q > 0) "${q}p" else if (isDash) "Adaptive" else res}".trim(), size, headers))
+                "MovieBox API $label ${if (q > 0) "${q}p" else if (isDash) "Adaptive" else res}${durTag(dur)}".trim(), size, headers))
         }
     }
 

@@ -26,7 +26,7 @@ object MovieBoxProClient {
         "https://api.inmoviebox.com"
     )
     private const val PREFIX = "/wefeed-mobile-bff"
-    private const val UA = "MovieBox/4.0.05 (Android 14; Pixel 6)"
+    private const val UA = "MovieBox/4.0.04 (Android 14; Pixel 6)"
     private val http = OkHttpClient.Builder()
         .dns(AppDohDns)
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -91,12 +91,12 @@ object MovieBoxProClient {
                 .add("User-Agent", UA)
                 .add("Accept", "application/json")
                 .add("Content-Type", "application/json;charset=UTF-8")
-                .add("X-M-Version", "4.0.05")
+                .add("X-M-Version", "4.0.04")
                 .add("X-Sign-Version", "2.0")
                 .add("X-Client-Token", clientToken())
                 .add("X-Client-Status", "0")
                 .add("X-Play-Mode", "2")
-                .add("X-Client-Info", "{\"package_name\":\"com.community.oneroom\",\"version_name\":\"4.0.05.1214.03\",\"version_code\":50020140,\"os\":\"android\",\"os_version\":\"14\",\"brand\":\"Android\",\"model\":\"UHD Stream\",\"device_id\":\"$deviceId\",\"system_language\":\"en\",\"region\":\"IN\",\"timezone\":\"Asia/Kolkata\",\"X-Play-Mode\":\"2\"}")
+                .add("X-Client-Info", "{\"package_name\":\"com.community.oneroom\",\"version_name\":\"4.0.04.1127.03\",\"version_code\":50020140,\"os\":\"android\",\"os_version\":\"14\",\"brand\":\"Android\",\"model\":\"UHD Stream\",\"device_id\":\"$deviceId\",\"system_language\":\"en\",\"region\":\"IN\",\"timezone\":\"Asia/Kolkata\",\"X-Play-Mode\":\"2\"}")
                 .add("Referer", "${hosts[index]}/")
                 .add("X-Timestamp", ts)
                 .add("x-tr-signature", signature(method, pathAndQuery, body, ts))
@@ -155,6 +155,12 @@ object MovieBoxProClient {
         return out
     }
 
+    private fun durTag(sec: Long): String {
+        if (sec <= 0) return ""
+        val h = sec / 3600; val m = (sec % 3600) / 60; val r = sec % 60
+        return " · " + if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
+    }
+
     fun streams(subjectId: String, season: Int, episode: Int): JSONObject {
         require(subjectId.isNotBlank()) { "MovieBox Pro subject ID is missing" }
         ensureGuest()
@@ -176,7 +182,7 @@ object MovieBoxProClient {
             val path = url.substringBefore('?').lowercase()
             val format = when { path.endsWith(".m3u8") -> "HLS"; path.endsWith(".mpd") -> "DASH"; else -> "MP4" }
             out.put(JSONObject().put("url", url).put("format", format).put("resolutions", quality.filter { it.isDigit() })
-                .put("name", "MovieBox Pro ${quality.ifBlank { "Auto" }}").put("headers", headers)
+                .put("name", "MovieBox Pro ${quality.ifBlank { "Auto" }}${durTag(item.optLong("duration", 0L))}").put("headers", headers)
                 .put("langs", "Original").put("size", item.optString("size")))
         }
         val subs = JSONArray(); val rawSubs = data.optJSONArray("subTitleList") ?: data.optJSONArray("subtitles") ?: JSONArray()
