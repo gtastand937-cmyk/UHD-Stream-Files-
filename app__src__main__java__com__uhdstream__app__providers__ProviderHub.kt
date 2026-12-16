@@ -106,6 +106,8 @@ object ProviderHub {
                         .put("isTv", item.isTv)
                         .put("poster", item.poster)
                         .put("detailPath", item.detailPath)
+                        .put("fallbackSubjectId", item.fallbackId)
+                        .put("fallbackDetailPath", item.fallbackPath)
                         .put("langs", langs))
                 }
             }

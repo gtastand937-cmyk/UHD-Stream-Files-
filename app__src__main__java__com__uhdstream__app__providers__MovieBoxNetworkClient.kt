@@ -21,12 +21,22 @@ object MovieBoxNetworkClient {
     private const val TAG = "MovieBoxNetworkClient"
     private const val BASE = "https://officialmoviebox.com"
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    // Same DNS as Castle: DoH first, so ISP-blocked hosts still resolve.
     private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(18, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
+        .dns(AppDohDns)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(16, TimeUnit.SECONDS)
         .followRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(6) { r ->
+        Thread(r, "moviebox-io").apply { isDaemon = true }
+    }
+    private val searchCache = object : LinkedHashMap<String, Pair<Long, List<Found>>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<Found>>>?) = size > 40
+    }
+    private const val CACHE_MS = 10 * 60 * 1000L
 
     data class Found(
         val id: String,
@@ -35,8 +45,12 @@ object MovieBoxNetworkClient {
         val isTv: Boolean,
         val poster: String,
         val detailPath: String,
-        val language: String
+        val language: String,
+        val fallbackId: String = "",
+        val fallbackPath: String = ""
     )
+
+    private data class Dub(val id: String, val language: String, val detailPath: String)
 
     data class Result(val streams: JSONArray, val subtitles: JSONArray)
 
@@ -55,7 +69,8 @@ object MovieBoxNetworkClient {
         val year: String,
         val isTv: Boolean,
         val poster: String,
-        val dubs: List<Pair<String, String>>
+        val detailPath: String,
+        val dubs: List<Dub>
     )
 
     private fun request(url: String, referer: String = "$BASE/"): String {
@@ -209,39 +224,54 @@ object MovieBoxNetworkClient {
         val subject = found?.optJSONObject("subject") ?: return null
         val subjectId = string(subject, "subjectId")
         if (subjectId.isBlank()) return null
-        val dubs = ArrayList<Pair<String, String>>()
+        val mainPath = string(subject, "detailPath").ifBlank { detailPath }
+        val dubs = ArrayList<Dub>()
         val dubArray = subject.optJSONArray("dubs")
         if (dubArray != null) for (i in 0 until dubArray.length()) {
             val dub = dubArray.optJSONObject(i) ?: continue
             val id = string(dub, "subjectId")
-            if (id.isNotBlank()) dubs.add(id to (string(dub, "lanName").ifBlank { string(dub, "lanCode").ifBlank { "Original" } }))
+            if (id.isNotBlank()) dubs.add(Dub(id, string(dub, "lanName").ifBlank { string(dub, "lanCode").ifBlank { "Original" } },
+                string(dub, "detailPath").ifBlank { mainPath }))
         }
-        if (dubs.isEmpty()) dubs.add(subjectId to "Original")
+        if (dubs.isEmpty()) dubs.add(Dub(subjectId, "Original", mainPath))
         val release = string(subject, "releaseDate")
-        return Detail(subjectId, string(subject, "title"), release.take(4), subject.optInt("subjectType") == 2, poster(subject), dubs.distinctBy { it.first })
+        return Detail(subjectId, string(subject, "title"), release.take(4), subject.optInt("subjectType") == 2, poster(subject), mainPath, dubs.distinctBy { it.id })
     }
 
     fun search(title: String, year: String, isTv: Int): List<Found> {
         require(title.isNotBlank()) { "MovieBox search title is empty" }
-        val url = "$BASE/newWeb/searchResult?keyword=${URLEncoder.encode(title.trim(), "UTF-8")}" 
+        val key = "${norm(title)}|${year.take(4)}|$isTv"
+        synchronized(searchCache) {
+            searchCache[key]?.let { if (System.currentTimeMillis() - it.first < CACHE_MS) return it.second }
+        }
+        val url = "$BASE/newWeb/searchResult?keyword=${URLEncoder.encode(title.trim(), "UTF-8")}"
         val html = request(url)
         val candidates = previews(html).filter { p ->
             titleMatches(title, p.title) && yearMatches(year, p.year) && (isTv < 0 || (isTv == 1) == p.isTv) && p.hasResource != false
-        }.take(8)
-        val result = ArrayList<Found>()
-        for (candidate in candidates) {
-            val detail = try {
-                parseDetail(request("$BASE/moviesDetail/${candidate.detailPath}"), candidate.detailPath)
-            } catch (e: Throwable) {
-                Log.w(TAG, "MovieBox detail lookup failed for ${candidate.detailPath}", e)
-                null
-            } ?: continue
-            if (!titleMatches(title, detail.title) || !yearMatches(year, detail.year) || (isTv >= 0 && (isTv == 1) != detail.isTv)) continue
-            for ((dubId, language) in detail.dubs) {
-                result.add(Found(dubId, detail.title.ifBlank { candidate.title }, detail.year.ifBlank { candidate.year }, detail.isTv, detail.poster.ifBlank { candidate.poster }, candidate.detailPath, language))
+        }.take(5)
+        // Detail pages are fetched in parallel (they used to run one after another, which was too slow).
+        val futures = candidates.map { c ->
+            pool.submit<Detail?> {
+                try { parseDetail(request("$BASE/moviesDetail/${c.detailPath}"), c.detailPath) }
+                catch (e: Throwable) { Log.w(TAG, "MovieBox detail lookup failed for ${c.detailPath}", e); null }
             }
         }
-        return result.distinctBy { "${it.id}|${it.detailPath}" }.take(12)
+        val result = ArrayList<Found>()
+        for ((candidate, future) in candidates.zip(futures)) {
+            val detail = try { future.get(14, TimeUnit.SECONDS) } catch (e: Throwable) { future.cancel(true); null } ?: continue
+            if (!titleMatches(title, detail.title) || !yearMatches(year, detail.year) || (isTv >= 0 && (isTv == 1) != detail.isTv)) continue
+            for (dub in detail.dubs) {
+                // Fallback = the main subject (or another dub) in case this dub has no stream.
+                val alt = if (detail.subjectId != dub.id) detail.subjectId to detail.detailPath
+                          else detail.dubs.firstOrNull { it.id != dub.id }?.let { it.id to it.detailPath }
+                result.add(Found(dub.id, detail.title.ifBlank { candidate.title }, detail.year.ifBlank { candidate.year }, detail.isTv,
+                    detail.poster.ifBlank { candidate.poster }, dub.detailPath.ifBlank { candidate.detailPath }, dub.language,
+                    alt?.first.orEmpty(), alt?.second.orEmpty()))
+            }
+        }
+        val out = result.distinctBy { "${it.id}|${it.detailPath}" }.take(12)
+        if (out.isNotEmpty()) synchronized(searchCache) { searchCache[key] = System.currentTimeMillis() to out }
+        return out
     }
 
     private fun apiJson(path: String, referer: String): JSONObject {
@@ -310,20 +340,30 @@ object MovieBoxNetworkClient {
             val quality = resolution.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in listOf(360,480,720,1080,2160) }.maxOrNull()?.toString().orEmpty()
             streams.put(JSONObject().put("url", url).put("format", type).put("resolutions", quality)
                 .put("name", "MovieBox Web ${quality}p".trim()).put("headers", headers).put("langs", "").put("size", ""))
-            val streamId = string(source, "id")
-            if (streamId.isNotBlank() && format.isNotBlank()) {
-                try {
-                    val capUrl = "$BASE/wefeed-h5api-bff/subject/caption?format=${URLEncoder.encode(format, "UTF-8")}&id=${URLEncoder.encode(streamId, "UTF-8")}&subjectId=${URLEncoder.encode(subjectId, "UTF-8")}&detailPath=${URLEncoder.encode(detailPath, "UTF-8")}"
-                    val capData = apiJson(capUrl.removePrefix(BASE), referer).optJSONObject("data")?.optJSONArray("captions") ?: JSONArray()
-                    for (j in 0 until capData.length()) {
-                        val cap = capData.optJSONObject(j) ?: continue
-                        val capUrlValue = string(cap, "url")
-                        if (capUrlValue.isNotBlank()) subtitles.put(JSONObject().put("url", capUrlValue)
-                            .put("lan", string(cap, "lan").ifBlank { "und" })
-                            .put("lanName", string(cap, "lanName").ifBlank { "Subtitle" }))
-                    }
-                } catch (e: Throwable) { Log.d(TAG, "MovieBox captions unavailable", e) }
+        }
+        // Captions are the same for every resolution, so ask once, with a short timeout, and never block playback on it.
+        var best: JSONObject? = null; var bestQ = -1
+        for (i in 0 until all.length()) {
+            val src = all.optJSONObject(i) ?: continue
+            if (string(src, "url").isBlank() || src.optBoolean("vipLocked") || string(src, "id").isBlank() || string(src, "format").isBlank()) continue
+            val q = string(src, "resolutions").split(',').mapNotNull { it.trim().toIntOrNull() }.maxOrNull() ?: 0
+            if (q > bestQ) { bestQ = q; best = src }
+        }
+        best?.let { src ->
+            val fut = pool.submit<JSONArray> {
+                val capUrl = "$BASE/wefeed-h5api-bff/subject/caption?format=${URLEncoder.encode(string(src, "format"), "UTF-8")}&id=${URLEncoder.encode(string(src, "id"), "UTF-8")}&subjectId=${URLEncoder.encode(subjectId, "UTF-8")}&detailPath=${URLEncoder.encode(detailPath, "UTF-8")}"
+                apiJson(capUrl.removePrefix(BASE), referer).optJSONObject("data")?.optJSONArray("captions") ?: JSONArray()
             }
+            try {
+                val capData = fut.get(4, TimeUnit.SECONDS)
+                for (j in 0 until capData.length()) {
+                    val cap = capData.optJSONObject(j) ?: continue
+                    val capUrlValue = string(cap, "url")
+                    if (capUrlValue.isNotBlank()) subtitles.put(JSONObject().put("url", capUrlValue)
+                        .put("lan", string(cap, "lan").ifBlank { "und" })
+                        .put("lanName", string(cap, "lanName").ifBlank { "Subtitle" }))
+                }
+            } catch (e: Throwable) { fut.cancel(true); Log.d(TAG, "MovieBox captions unavailable", e) }
         }
         if (streams.length() == 0) throw IllegalStateException("MovieBox returned no non-VIP playable streams")
         return Result(streams, subtitles)

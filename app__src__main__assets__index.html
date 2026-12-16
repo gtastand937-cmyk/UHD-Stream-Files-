@@ -1792,6 +1792,7 @@ async function resolveProvidersStreaming(title,year,onChunk){
         pname:p.pname,lang:(x.langs&&x.langs[0]&&x.langs[0].id)||"",
         langName:(x.langs&&x.langs[0]&&x.langs[0].name)||"Original",
         providerTitle:String(x.name||title||""),providerYear:String(x.year||""),
+        fallbackSubjectId:String(x.fallbackSubjectId||""),fallbackDetailPath:String(x.fallbackDetailPath||""),
         isTv:!!x.isTv
       })).filter(x=>x.subjectId);
       PROV_ERR[p.id]="";
@@ -1844,7 +1845,7 @@ window.__playerSwitch=async(token,idx,se,ep)=>{
     const withT=pr=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("the provider didn't answer within 10 seconds")),10000))]);
     se=se||0;ep=ep||0;
     let r=await withT(requestPlay(v,true,se,ep));
-    if(!good(r)&&v.fallbackSubjectId)r=await withT(requestPlay({provider:v.provider,subjectId:v.fallbackSubjectId,detailPath:v.fallbackDetailPath||v.detailPath},true,se,ep));
+    if(!good(r)&&v.fallbackSubjectId)r=await withT(requestPlay({provider:v.provider,subjectId:v.fallbackSubjectId,detailPath:v.fallbackDetailPath||v.detailPath,isTv:v.isTv},true,se,ep));
     if(!good(r))r=await withT(requestPlay(v,false,se,ep));
     if(!good(r)){
       send({ok:false,error:r&&r.data&&r.data.limited?"the provider is rate-limiting right now":"the provider returned no streams for this title"});
@@ -1878,7 +1879,7 @@ function startBackgroundPlayableProbe(se,ep,pushToNative){
       if(probed.has(k))continue;
       probed.add(k);
       running++;
-      Promise.race([requestPlay(cand,true,se,ep),new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),7000))])
+      Promise.race([requestPlay(cand,true,se,ep),new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),14000))])
         .then(r=>{
           if(D.id===curId&&good(r)){
             markPlayableVer(cand,se,ep);
@@ -1947,9 +1948,9 @@ async function play(se,ep){
           const tryCand=async(cand)=>{
             pending++;
             try{
-              let r=await withT(requestPlay(cand,true,se,ep),6500);
-              if(!good(r)&&cand.fallbackSubjectId)r=await withT(requestPlay({provider:cand.provider,subjectId:cand.fallbackSubjectId,detailPath:cand.fallbackDetailPath||cand.detailPath},true,se,ep),5000);
-              if(!good(r))r=await withT(requestPlay(cand,false,se,ep),5000);
+              let r=await withT(requestPlay(cand,true,se,ep),14000);
+              if(!good(r)&&cand.fallbackSubjectId)r=await withT(requestPlay({provider:cand.provider,subjectId:cand.fallbackSubjectId,detailPath:cand.fallbackDetailPath||cand.detailPath,isTv:cand.isTv},true,se,ep),9000);
+              if(!good(r))r=await withT(requestPlay(cand,false,se,ep),9000);
               if(good(r)){
                 markPlayableVer(cand,se,ep);
                 if(!resolvedFirst){resolvedFirst={r,v:cand};resolve(resolvedFirst)}
@@ -1966,7 +1967,7 @@ async function play(se,ep){
             }
           }).then(()=>{searchDone=true;checkDone()});
         });
-        const hit=await withT(firstPromise,12000).catch(()=>null);
+        const hit=await withT(firstPromise,22000).catch(()=>null);
         if(hit){winR=hit.r;winV=hit.v}
       }
     }
@@ -2613,7 +2614,7 @@ function dlFetchStreams(ctx,i){
     try{
       let out=DLN.parse(await withT(requestPlay(v,true,ctx.se,ctx.ep,true)),v);
       if(!out.streams.some(x=>x.downloadable)&&v.fallbackSubjectId){
-        const alt=DLN.parse(await withT(requestPlay({provider:v.provider,subjectId:v.fallbackSubjectId,detailPath:v.fallbackDetailPath||v.detailPath},true,ctx.se,ctx.ep,true)),v);
+        const alt=DLN.parse(await withT(requestPlay({provider:v.provider,subjectId:v.fallbackSubjectId,detailPath:v.fallbackDetailPath||v.detailPath,isTv:v.isTv},true,ctx.se,ctx.ep,true)),v);
         if(alt.streams.some(x=>x.downloadable))out=alt;
       }
       return out.streams.length?{streams:out.streams,error:"",notes:out.notes}:{streams:[],error:out.error,none:true,notes:out.notes};
