@@ -30,8 +30,12 @@ object MovieBoxApiClient {
     private const val WEB_UA =
         "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36"
     private const val NATIVE_BASE = "https://api3.aoneroom.com"
-    private const val BOOTSTRAP_URL =
-        "https://apig.inmoviebox.com/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1"
+    private const val BOOTSTRAP_PATH =
+        "/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=4516404531735022304&page=1&perPage=1"
+    private val BOOTSTRAP_HOSTS = listOf(
+        "https://apig.inmoviebox.com", "https://api3.aoneroom.com",
+        "https://api6.aoneroom.com", "https://api5.aoneroom.com"
+    )
     private const val ACCEPT = "application/json"
     private const val CONTENT_TYPE = "application/json"
     private const val WEB_BUDGET_MS = 20_000L
@@ -47,6 +51,7 @@ object MovieBoxApiClient {
     )
 
     private val http = OkHttpClient.Builder()
+        .dns(AppDohDns) // some ISPs answer these hosts with a bogus proxy IP (HTTP 407); resolve via DoH
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(20, TimeUnit.SECONDS)
@@ -132,15 +137,21 @@ object MovieBoxApiClient {
     @Synchronized
     private fun bootstrap(force: Boolean = false): String {
         if (token.isNotBlank() && !force) return token
-        val req = Request.Builder().url(BOOTSTRAP_URL)
-            .headers(authHeaders("GET", BOOTSTRAP_URL, null, false)).get().build()
-        http.newCall(req).execute().use { resp ->
-            val xUser = resp.header("x-user") ?: error("MovieBox API: could not bootstrap token")
-            val fresh = JSONObject(xUser).optString("token")
-            if (fresh.isBlank()) error("MovieBox API: empty token from server")
-            token = fresh
+        var last: Throwable? = null
+        for (host in BOOTSTRAP_HOSTS) {
+            val url = host + BOOTSTRAP_PATH
+            try {
+                val req = Request.Builder().url(url).headers(authHeaders("GET", url, null, false)).get().build()
+                http.newCall(req).execute().use { resp ->
+                    val xUser = resp.header("x-user") ?: error("no token header (HTTP ${resp.code})")
+                    val fresh = JSONObject(xUser).optString("token")
+                    if (fresh.isBlank()) error("empty token from server")
+                    token = fresh
+                }
+                return token
+            } catch (t: Throwable) { last = t }
         }
-        return token
+        error("MovieBox API: could not bootstrap token: ${last?.message}")
     }
 
     private fun api(method: String, pathOrUrl: String, body: JSONObject? = null, retry: Boolean = true): JSONObject {

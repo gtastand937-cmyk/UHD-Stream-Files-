@@ -28,6 +28,7 @@ object MovieBoxProClient {
     private const val PREFIX = "/wefeed-mobile-bff"
     private const val UA = "MovieBox/4.0.02 (Android 14; Pixel 6)"
     private val http = OkHttpClient.Builder()
+        .dns(AppDohDns)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .callTimeout(25, TimeUnit.SECONDS)
