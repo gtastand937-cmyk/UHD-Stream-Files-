@@ -1729,6 +1729,24 @@ const PROVS=[
   {id:"movieBoxWeb",pname:"MovieBox Web",vega:"movieBoxWeb"}
 ];
 const PROV_ERR={};const PROV_SERR={};
+// ---- every working provider from the Vega manifest is registered as a stream/download source ----
+// Providers the manifest marks disabled:true are broken upstream and are skipped. Castle already has its native provider above.
+function syncVegaProvs(){
+  try{
+    const man=(window.VegaHub&&VegaHub.getManifest&&VegaHub.getManifest())||[];
+    let added=0;
+    man.forEach(m=>{
+      if(!m||!m.value||m.disabled||m.value==="castle")return;
+      if(PROVS.some(x=>x.id===m.value||x.vega===m.value))return;
+      PROVS.push({id:String(m.value),pname:String(m.display_name||m.value),vega:String(m.value),vtype:String(m.type||"")});added++;
+    });
+    if(added&&typeof renderSources==="function")renderSources();
+  }catch(e){}
+}
+syncVegaProvs();
+window.addEventListener("vega:manifest",syncVegaProvs);
+// limits how many providers search at once so ~50 sources don't flood the network
+const provGate=(()=>{let n=0;const q=[];return fn=>new Promise((ok,no)=>{const run=()=>{n++;fn().then(ok,no).finally(()=>{n--;if(q.length)q.shift()()})};n<8?run():q.push(run)})})();
 // ---- MovieBox Web via the Vega manifest (vega.js loads the provider's own modules from the manifest CDN) ----
 const VNUM={one:"1",two:"2",three:"3",four:"4",five:"5",six:"6",seven:"7",eight:"8",nine:"9",ten:"10",ii:"2",iii:"3",iv:"4",vi:"6"};
 const vNorm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g," ").replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim();
@@ -1846,7 +1864,7 @@ function getPlayableVers(se,ep){
 
 async function resolveProvidersStreaming(title,year,onChunk){
   const isTv=(typeof D!=="undefined"&&D&&D.type==="series")?1:0;
-  const jobs=enabledNativeProviders().map(async p=>{
+  const jobs=enabledNativeProviders().map(p=>provGate(async()=>{
     try{
       let rows,items;
       if(p.vega){items=await vegaCandidates(p,title,year,isTv);rows=items}
@@ -1870,7 +1888,7 @@ async function resolveProvidersStreaming(title,year,onChunk){
       PROV_ERR[p.id]=String(e&&e.message||e).slice(0,700);
       return [];
     }
-  });
+  }));
   const results=await Promise.all(jobs);
   const all=results.flat().sort((a,b)=>provPriority(a)-provPriority(b));
   if(typeof onChunk==="function"&&all.length)onChunk(all);
