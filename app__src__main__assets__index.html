@@ -1658,7 +1658,7 @@ function renderDet(it,m){
           if(probed.has(k)||D.id!==curDetId)return;
           probed.add(k);
           try{
-            const r=await Promise.race([requestPlay(v,true,se0,ep0),new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),6500))]);
+            const r=await Promise.race([requestPlay(v,true,se0,ep0),new Promise((_,rej)=>setTimeout(()=>rej(new Error("no answer within 20 seconds")),20000))]);
             if(D.id!==curDetId)return;
             if(good(r)){
               markPlayableVer(v,se0,ep0);
@@ -1668,7 +1668,7 @@ function renderDet(it,m){
                 $("#pnote").textContent="";
               }
             }
-          }catch(_){}
+          }catch(e){if(!PROV_SERR[v.provider])PROV_SERR[v.provider]=String(e&&e.message||e).slice(0,200)}
         };
         const queue=[];
         let running=0;
@@ -1689,16 +1689,14 @@ function renderDet(it,m){
         });
         if(D.id!==curDetId)return;
         // Wait briefly for in-flight probes if nothing playable found yet
-        const deadline=Date.now()+6500;
+        const deadline=Date.now()+22000;
         while(!foundPlayable&&(running>0||queue.length)&&Date.now()<deadline&&D.id===curDetId){
           await new Promise(r=>setTimeout(r,150));
         }
         if(D.id!==curDetId)return;
         if(!D.vers||!D.vers.length||!foundPlayable){
           if(!foundPlayable&&running===0&&queue.length===0){
-            D.unavailable=true;
-            $("#pnote").textContent="Stream not available on provider."+provWhy();
-            $("#pb").textContent="Not Available";
+            $("#pnote").textContent="Stream not available on provider."+provWhy()+" Tap Play to try again.";
           }else{
             $("#pnote").textContent="";
           }
@@ -1728,9 +1726,9 @@ const PROVS=[
   {id:"castle_tv",pname:"Castle TV"},
   {id:"moviebox_web",pname:"MovieBox Web"}
 ];
-const PROV_ERR={};
+const PROV_ERR={};const PROV_SERR={};
 const provLabel=k=>(PROVS.find(x=>x.id===k)||{}).pname||String(k);
-const provWhy=()=>{const e=Object.entries(PROV_ERR).filter(([,v])=>v).slice(-2);return e.length?" "+e.map(([k,v])=>provLabel(k)+": "+v).join(" · "):""};
+const provWhy=()=>{const e=[...Object.entries(PROV_ERR),...Object.entries(PROV_SERR)].filter(([,v])=>v).slice(-3);return e.length?" "+e.map(([k,v])=>provLabel(k)+": "+v).join(" · "):""};
 function provCall(method,...args){
   return new Promise((ok,no)=>{
     if(!(window.Android&&typeof Android[method]==="function"))return no(new Error("provider bridge unavailable (Android app only)"));
@@ -1795,7 +1793,7 @@ async function resolveProvidersStreaming(title,year,onChunk){
         fallbackSubjectId:String(x.fallbackSubjectId||""),fallbackDetailPath:String(x.fallbackDetailPath||""),
         isTv:!!x.isTv
       })).filter(x=>x.subjectId);
-      PROV_ERR[p.id]="";
+      PROV_ERR[p.id]=items.length?"":(rows.length?"results found but none had a usable id":"no match for \""+String(title||"")+"\" ("+(year||"?")+")");
       if(items.length&&typeof onChunk==="function")onChunk(items);
       return items;
     }catch(e){
@@ -1819,7 +1817,8 @@ async function requestPlay(v,withEpisode,se,ep,isDl){
   if(window.__providerStreamCache&&window.__providerStreamCache[key])return window.__providerStreamCache[key];
   const r=await provCall("providerStreams",String(v.provider),String(v.subjectId),v.isTv?1:0,
     Number(se)||0,Number(ep)||0,String(v.lang||v.detailPath||""));
-  if(!r||!r.ok)return {code:1,data:{hasResource:false,streams:[],error:r&&r.error||"No streams returned"}};
+  if(!r||!r.ok){PROV_SERR[v.provider]=String(r&&r.error||"No streams returned").slice(0,300);return {code:1,data:{hasResource:false,streams:[],error:r&&r.error||"No streams returned"}}}
+  PROV_SERR[v.provider]="";
   const streams=Array.isArray(r.streams)?r.streams:[];
   const subs=Array.isArray(r.subs)?r.subs:[];
   streams.forEach(s=>{if(s&&typeof s==="object")s._caps=subs});
@@ -1904,10 +1903,7 @@ async function play(se,ep){
     alert(`"${D.title}" has not been released yet (${D.unreleased}).`);
     return;
   }
-  if(D.unavailable){
-    alert(`Stream is not available for "${D.title}".`);
-    return;
-  }
+  D.unavailable=false;   // a failed pre-check or earlier attempt must never block a fresh try
   if(STRICT&&D.mature&&!window.__resumeAt){
     if(!confirm(`18+ / Mature Content Warning\n\n"${D.title}" is rated 18+ / Mature. Do you want to continue playing?`))return;
     if(PIN&&!askPin())return;
@@ -1948,7 +1944,7 @@ async function play(se,ep){
           const tryCand=async(cand)=>{
             pending++;
             try{
-              let r=await withT(requestPlay(cand,true,se,ep),14000);
+              let r=await withT(requestPlay(cand,true,se,ep),14000).catch(e=>{PROV_SERR[cand.provider]=String(e&&e.message||e);return null});
               if(!good(r)&&cand.fallbackSubjectId)r=await withT(requestPlay({provider:cand.provider,subjectId:cand.fallbackSubjectId,detailPath:cand.fallbackDetailPath||cand.detailPath,isTv:cand.isTv},true,se,ep),9000);
               if(!good(r))r=await withT(requestPlay(cand,false,se,ep),9000);
               if(good(r)){
@@ -1974,9 +1970,9 @@ async function play(se,ep){
     if(!good(winR)||!winV){
       done();
       D.unavailable=true;
-      if($("#pnote"))$("#pnote").textContent=winR?.data?.limited?"Provider is rate-limiting right now. Try again later.":"Stream not available on provider for this title.";
+      if($("#pnote"))$("#pnote").textContent=winR?.data?.limited?"Provider is rate-limiting right now. Try again later.":"Stream not available on provider for this title."+provWhy();
       if($("#pb"))$("#pb").textContent="Not Available";
-      alert(winR?.data?.limited?"Provider is limiting playback for this session. Try again later.":"Stream not available for this title.");
+      alert((winR?.data?.limited?"Provider is limiting playback for this session. Try again later.":"Stream not available for this title.")+provWhy());
       return;
     }
     PB=winV;D.v=Math.max(0,(D.vers||[]).indexOf(winV));
@@ -2765,7 +2761,7 @@ function dlPoll(ctx){
 }
 
 async function downloadEpisode(se,ep,posterImg){
-  if(D.unreleased||D.unavailable){uhdToast("Stream is not available to download.",true);return}
+  if(D.unreleased){uhdToast("Stream is not available to download.",true);return}
   const ctx=DL_CTX={se,ep,posterImg,vi:-1,si:-1,sub:-1,scope:"ep",cache:{},avail:{},tok:0,streams:[],subs:[],notes:[],searching:true,lateSearching:true,verCount:(D.vers||[]).length,userPicked:false};
   $("#dlTitle").textContent=D.title+(se?` · S${se} E${ep}`:"");
   $("#dlSub2").textContent=[D.year,D.type==="series"?"TV show":"Movie"].filter(Boolean).join(" · ");

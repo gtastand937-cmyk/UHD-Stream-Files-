@@ -73,18 +73,25 @@ object MovieBoxNetworkClient {
         val dubs: List<Dub>
     )
 
-    private fun request(url: String, referer: String = "$BASE/"): String {
-        val req = Request.Builder().url(url)
-            .header("Accept", "text/html,application/json,application/xhtml+xml,*/*")
-            .header("User-Agent", UA)
-            .header("Referer", referer)
-            .header("Origin", BASE)
-            .header("x-client-info", "{\"timezone\":\"Asia/Colombo\"}")
-            .header("x-source", "")
-            .header("Cookie", "token=")
-            .build()
-        client.newCall(req).execute().use { response: okhttp3.Response ->
-            if (!response.isSuccessful) throw IllegalStateException("MovieBox returned HTTP ${response.code}")
+    /**
+     * Same headers as the original movieBoxWeb provider:
+     *  - HTML pages (search / detail): plain browser request, no API headers, no Origin.
+     *  - API calls (play / caption): JSON Accept, empty token cookie, x-client-info, x-source, Referer.
+     */
+    private fun request(url: String, referer: String = "$BASE/", api: Boolean = false): String {
+        val b = Request.Builder().url(url).header("User-Agent", UA)
+        if (api) {
+            b.header("Accept", "application/json")
+                .header("Referer", referer)
+                .header("Cookie", "token=")
+                .header("x-client-info", "{\"timezone\":\"Asia/Colombo\"}")
+                .header("x-source", "")
+        } else {
+            b.header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+        }
+        client.newCall(b.build()).execute().use { response: okhttp3.Response ->
+            if (!response.isSuccessful) throw IllegalStateException("MovieBox returned HTTP ${response.code} for ${response.request.url.encodedPath}")
             return response.body?.string() ?: ""
         }
     }
@@ -244,11 +251,18 @@ object MovieBoxNetworkClient {
         synchronized(searchCache) {
             searchCache[key]?.let { if (System.currentTimeMillis() - it.first < CACHE_MS) return it.second }
         }
-        val url = "$BASE/newWeb/searchResult?keyword=${URLEncoder.encode(title.trim(), "UTF-8")}"
-        val html = request(url)
-        val candidates = previews(html).filter { p ->
-            titleMatches(title, p.title) && yearMatches(year, p.year) && (isTv < 0 || (isTv == 1) == p.isTv) && p.hasResource != false
-        }.take(5)
+        // Try the full title first, then the part before a ":" / " - " subtitle.
+        val queries = listOf(title.trim(), title.split(Regex("\\s[-\\u2013\\u2014]\\s|:")).first().trim())
+            .filter { it.length >= 2 }.distinct()
+        var candidates: List<Preview> = emptyList()
+        for (q in queries) {
+            val html = request("$BASE/newWeb/searchResult?keyword=${URLEncoder.encode(q, "UTF-8")}")
+            candidates = previews(html).filter { p ->
+                ProviderHub.looseTitleMatches(title, p.title, year, p.year) && yearMatches(year, p.year) &&
+                    (isTv < 0 || (isTv == 1) == p.isTv) && p.hasResource != false
+            }.take(5)
+            if (candidates.isNotEmpty()) break
+        }
         // Detail pages are fetched in parallel (they used to run one after another, which was too slow).
         val futures = candidates.map { c ->
             pool.submit<Detail?> {
@@ -259,7 +273,7 @@ object MovieBoxNetworkClient {
         val result = ArrayList<Found>()
         for ((candidate, future) in candidates.zip(futures)) {
             val detail = try { future.get(14, TimeUnit.SECONDS) } catch (e: Throwable) { future.cancel(true); null } ?: continue
-            if (!titleMatches(title, detail.title) || !yearMatches(year, detail.year) || (isTv >= 0 && (isTv == 1) != detail.isTv)) continue
+            if (!ProviderHub.looseTitleMatches(title, detail.title, year, detail.year) || !yearMatches(year, detail.year) || (isTv >= 0 && (isTv == 1) != detail.isTv)) continue
             for (dub in detail.dubs) {
                 // Fallback = the main subject (or another dub) in case this dub has no stream.
                 val alt = if (detail.subjectId != dub.id) detail.subjectId to detail.detailPath
@@ -275,7 +289,7 @@ object MovieBoxNetworkClient {
     }
 
     private fun apiJson(path: String, referer: String): JSONObject {
-        val body = request("$BASE$path", referer)
+        val body = request("$BASE$path", referer, api = true)
         return JSONObject(body)
     }
 

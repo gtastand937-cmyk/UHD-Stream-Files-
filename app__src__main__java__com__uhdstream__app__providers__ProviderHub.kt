@@ -60,6 +60,42 @@ object ProviderHub {
         return union > 0 && overlap >= 2 && overlap.toDouble() / union >= 0.72
     }
 
+    private val numWords = mapOf(
+        "one" to "1", "two" to "2", "three" to "3", "four" to "4", "five" to "5", "six" to "6",
+        "seven" to "7", "eight" to "8", "nine" to "9", "ten" to "10",
+        "ii" to "2", "iii" to "3", "iv" to "4", "vi" to "6"
+    )
+
+    private fun canonTokens(s: String?): List<String> =
+        norm((s ?: "").replace("&", " and ")).split(" ")
+            .filter { it.isNotBlank() && it != "the" }
+            .map { numWords[it] ?: it }
+
+    /** Text before a ":" or " - " subtitle separator. */
+    private fun mainPart(s: String): String = s.split(Regex("\\s[-\\u2013\\u2014]\\s|:")).first()
+
+    /**
+     * More forgiving title match for providers whose titles differ from the catalogue
+     * ("Dune: Part Two" vs "Dune Part 2", missing/extra subtitle, "&" vs "and", leading "The").
+     * The looser rules only apply when both release years are known and equal.
+     */
+    fun looseTitleMatches(want: String, got: String, wantYear: String, gotYear: String?): Boolean {
+        if (titleMatches(want, got)) return true
+        val a = canonTokens(want); val b = canonTokens(got)
+        if (a.isEmpty() || b.isEmpty()) return false
+        val ac = a.joinToString(""); val bc = b.joinToString("")
+        if (ac == bc) return true
+        val ya = wantYear.take(4).toIntOrNull(); val yb = gotYear?.take(4)?.toIntOrNull()
+        if (ya == null || yb == null || ya != yb) return false
+        val ma = canonTokens(mainPart(want)).joinToString(""); val mb = canonTokens(mainPart(got)).joinToString("")
+        if (ma.length >= 4 && ma == mb) return true
+        if (ac.length >= 5 && bc.length >= 5 && (ac.contains(bc) || bc.contains(ac)) &&
+            kotlin.math.abs(ac.length - bc.length) <= maxOf(12, minOf(ac.length, bc.length) / 2)) return true
+        val sa = a.toSet(); val sb = b.toSet()
+        val inter = sa.intersect(sb).size; val uni = sa.union(sb).size
+        return uni > 0 && inter >= 2 && inter.toDouble() / uni >= 0.6
+    }
+
     private fun yearOk(want: String, got: String?): Boolean {
         val a = want.take(4).toIntOrNull() ?: return true
         val b = got?.take(4)?.toIntOrNull() ?: return true
@@ -95,7 +131,8 @@ object ProviderHub {
             }
             MOVIEBOX_WEB -> {
                 for (item in MovieBoxNetworkClient.search(title, year, isTv)) {
-                    if (!filterSubject(item.title, item.year, item.isTv, title, year, isTv)) continue
+                    if (!looseTitleMatches(title, item.title, year, item.year) || !yearOk(year, item.year) ||
+                        (isTv >= 0 && (isTv == 1) != item.isTv)) continue
                     // One candidate per MovieBox audio/dub ID. The actual detail path is
                     // retained separately for MovieBox's play and caption endpoints.
                     val langs = JSONArray().put(lang("", item.language))
