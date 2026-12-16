@@ -1064,6 +1064,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   </div>
 </div>
 
+<script src="vega.js"></script>
 <script src="sources.js" defer></script>
 <script>
 const DEF={wp:"",mp:"",base:"",proxy:""};
@@ -1212,7 +1213,8 @@ function dedupeCards(list){
 const TMDB_KEYS=["15d2ea6d0dc1d476efbca3eba2b9bbfb","3e20e76d6d210b6cb128d17d233b64dc","203f18d6bdc16a8e9a1fa73a6c6da6bc"];
 // Native OkHttp + DoH request (Android.httpRequestEx), so TMDB still loads on networks that block its DNS.
 const __EX_CB={};let __EX_ID=0;
-window.__natEx=function(id,status,b64,headersJson,finalUrl){const fn=__EX_CB[id];delete __EX_CB[id];if(fn)fn(status,b64)};
+const __vegaNatEx=window.__natEx; // handler installed by vega.js (its request ids start at 1,000,000)
+window.__natEx=function(id,status,b64,headersJson,finalUrl){const fn=__EX_CB[id];if(fn){delete __EX_CB[id];fn(status,b64);return}if(typeof __vegaNatEx==="function")__vegaNatEx(id,status,b64,headersJson,finalUrl)};
 const nativeJson=(typeof Android!=="undefined"&&typeof Android.httpRequestEx==="function")?(url=>new Promise((ok,no)=>{
   const id=++__EX_ID;
   const t=setTimeout(()=>{delete __EX_CB[id];no(new Error("timed out"))},17000);
@@ -1724,9 +1726,73 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 // Each provider is searched and resolved independently; one failing never affects the others.
 const PROVS=[
   {id:"castle_tv",pname:"Castle TV"},
-  {id:"moviebox_web",pname:"MovieBox Web"}
+  {id:"movieBoxWeb",pname:"MovieBox Web",vega:"movieBoxWeb"}
 ];
 const PROV_ERR={};const PROV_SERR={};
+// ---- MovieBox Web via the Vega manifest (vega.js loads the provider's own modules from the manifest CDN) ----
+const VNUM={one:"1",two:"2",three:"3",four:"4",five:"5",six:"6",seven:"7",eight:"8",nine:"9",ten:"10",ii:"2",iii:"3",iv:"4",vi:"6"};
+const vNorm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g," ").replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim();
+const vToks=s=>vNorm(s).split(" ").filter(t=>t&&t!=="the").map(t=>VNUM[t]||t);
+const vMain=s=>String(s||"").split(/\s[-\u2013\u2014]\s|:/)[0];
+function vMatch(want,got,wy,gy){
+  const a=vToks(want),b=vToks(got);if(!a.length||!b.length)return false;
+  const ac=a.join(""),bc=b.join("");if(ac===bc)return true;
+  const ya=parseInt(String(wy||"").slice(0,4)),yb=parseInt(String(gy||"").slice(0,4));
+  const sa=new Set(a),sb=new Set(b),inter=[...sa].filter(t=>sb.has(t)).length,uni=new Set([...sa,...sb]).size;
+  if(!(ya&&yb&&ya===yb))return inter>=2&&inter/uni>=0.72;
+  const ma=vToks(vMain(want)).join(""),mb=vToks(vMain(got)).join("");
+  if(ma.length>=4&&ma===mb)return true;
+  if(ac.length>=5&&bc.length>=5&&(ac.includes(bc)||bc.includes(ac))&&Math.abs(ac.length-bc.length)<=Math.max(12,Math.min(ac.length,bc.length)/2))return true;
+  return inter>=2&&inter/uni>=0.6;
+}
+// search results carry no year, so this only drops obviously unrelated cards before the detail lookup
+function vPre(want,got){
+  const a=vToks(want),b=vToks(got);if(!a.length||!b.length)return false;
+  const ac=a.join(""),bc=b.join("");
+  if(ac===bc||ac.includes(bc)||bc.includes(ac))return true;
+  if(vToks(vMain(want)).join("")===vToks(vMain(got)).join(""))return true;
+  const sa=new Set(a),sb=new Set(b),inter=[...sa].filter(t=>sb.has(t)).length,uni=new Set([...sa,...sb]).size;
+  return inter>=1&&inter/uni>=0.5;
+}
+const VEGA_CACHE=new Map();
+async function vegaCandidates(p,title,year,isTv){
+  const key=p.vega+"|"+vNorm(title)+"|"+String(year||"").slice(0,4)+"|"+isTv;
+  const hit=VEGA_CACHE.get(key);if(hit&&Date.now()-hit.t<600000)return hit.items;
+  if(!(window.VegaHub&&VegaHub.search&&VegaHub.meta))throw new Error("Vega runtime not loaded");
+  const queries=[...new Set([String(title||"").trim(),vMain(title).trim()].filter(q=>q.length>1))];
+  let cands=[];
+  for(const q of queries){
+    const r=await VegaHub.search(p.vega,q,1);
+    if(!r||!r.ok)throw new Error(r&&r.error||"search failed");
+    cands=(r.items||[]).filter(x=>vPre(title,x.name)).slice(0,5);
+    if(cands.length)break;
+  }
+  const metas=await Promise.all(cands.map(c=>VegaHub.meta(p.vega,c.vegaLink).catch(e=>({ok:false,error:String(e&&e.message||e)}))));
+  const items=[];let why="";
+  cands.forEach((c,i)=>{
+    const m=metas[i];
+    if(!m||!m.ok||!m.meta){if(m&&m.error&&!why)why=String(m.error);return}
+    const info=m.meta;
+    const gy=(info.tags||[]).map(String).find(t=>/^(19|20)\d{2}$/.test(t))||"";
+    const gotTv=info.type==="series";
+    if(!vMatch(title,info.title||c.name,year,gy))return;
+    const wy=parseInt(String(year||"").slice(0,4)),gyn=parseInt(gy);
+    if(wy&&gyn&&Math.abs(wy-gyn)>1)return;
+    if((isTv===1)!==gotTv)return;
+    const links=info.linkList||[];
+    if(!links.length&&!why)why="matched \""+(info.title||c.name)+"\" but the provider lists no playable resource";
+    links.forEach(entry=>{
+      const lang=String(entry.title||"Original");
+      items.push({provider:p.id,subjectId:c.vegaLink,detailPath:c.vegaLink,pname:p.pname,lang,langName:lang,
+        providerTitle:String(info.title||c.name),providerYear:gy,isTv:gotTv,
+        episodesLink:entry.episodesLink||"",directLinks:entry.directLinks||null});
+    });
+  });
+  if(!items.length&&why)throw new Error(why);
+  if(items.length)VEGA_CACHE.set(key,{t:Date.now(),items});
+  return items;
+}
+
 const provLabel=k=>(PROVS.find(x=>x.id===k)||{}).pname||String(k);
 const provWhy=()=>{const e=[...Object.entries(PROV_ERR),...Object.entries(PROV_SERR)].filter(([,v])=>v).slice(-3);return e.length?" "+e.map(([k,v])=>provLabel(k)+": "+v).join(" · "):""};
 function provCall(method,...args){
@@ -1741,7 +1807,7 @@ function provCall(method,...args){
 const provPriority=v=>{
   const p=String(v&&v.provider||"");
   if(p==="castle_tv")return 0;
-  if(p==="moviebox_web")return 1;
+  if(p==="movieBoxWeb")return 1;
   return 9;
 };
 const sortVersByPriority=arr=>arr.slice().sort((a,b)=>provPriority(a)-provPriority(b));
@@ -1782,10 +1848,13 @@ async function resolveProvidersStreaming(title,year,onChunk){
   const isTv=(typeof D!=="undefined"&&D&&D.type==="series")?1:0;
   const jobs=enabledNativeProviders().map(async p=>{
     try{
+      let rows,items;
+      if(p.vega){items=await vegaCandidates(p,title,year,isTv);rows=items}
+      else{
       const r=await provCall("providerSearch",p.id,String(title||""),String(year||""),isTv);
       if(!r||!r.ok)throw new Error(r&&r.error||"provider search failed");
-      const rows=Array.isArray(r.items)?r.items:[];
-      const items=rows.map(x=>({
+      rows=Array.isArray(r.items)?r.items:[];
+      items=rows.map(x=>({
         provider:p.id,subjectId:String(x.id||""),detailPath:String(x.detailPath||""),
         pname:p.pname,lang:(x.langs&&x.langs[0]&&x.langs[0].id)||"",
         langName:(x.langs&&x.langs[0]&&x.langs[0].name)||"Original",
@@ -1793,6 +1862,7 @@ async function resolveProvidersStreaming(title,year,onChunk){
         fallbackSubjectId:String(x.fallbackSubjectId||""),fallbackDetailPath:String(x.fallbackDetailPath||""),
         isTv:!!x.isTv
       })).filter(x=>x.subjectId);
+      }
       PROV_ERR[p.id]=items.length?"":(rows.length?"results found but none had a usable id":"no match for \""+String(title||"")+"\" ("+(year||"?")+")");
       if(items.length&&typeof onChunk==="function")onChunk(items);
       return items;
@@ -1815,8 +1885,17 @@ async function requestPlay(v,withEpisode,se,ep,isDl){
   if(!v||!v.provider||!v.subjectId)return {code:1,data:{hasResource:false,streams:[]}};
   const key=streamCacheKey(v,se,ep,isDl);
   if(window.__providerStreamCache&&window.__providerStreamCache[key])return window.__providerStreamCache[key];
-  const r=await provCall("providerStreams",String(v.provider),String(v.subjectId),v.isTv?1:0,
-    Number(se)||0,Number(ep)||0,String(v.lang||v.detailPath||""));
+  const pdef=PROVS.find(x=>x.id===v.provider);
+  let r;
+  if(pdef&&pdef.vega){
+    try{
+      r=await VegaHub.streams(pdef.vega,{subjectId:v.subjectId,vegaLink:v.detailPath,isTv:!!v.isTv,lang:v.lang,
+        episodesLink:v.episodesLink||"",directLinks:v.directLinks||null},Number(se)||0,Number(ep)||0,!!isDl);
+    }catch(e){r={ok:false,error:String(e&&e.message||e)}}
+  }else{
+    r=await provCall("providerStreams",String(v.provider),String(v.subjectId),v.isTv?1:0,
+      Number(se)||0,Number(ep)||0,String(v.lang||v.detailPath||""));
+  }
   if(!r||!r.ok){PROV_SERR[v.provider]=String(r&&r.error||"No streams returned").slice(0,300);return {code:1,data:{hasResource:false,streams:[],error:r&&r.error||"No streams returned"}}}
   PROV_SERR[v.provider]="";
   const streams=Array.isArray(r.streams)?r.streams:[];

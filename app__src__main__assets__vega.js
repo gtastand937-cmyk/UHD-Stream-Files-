@@ -35,7 +35,7 @@
 
   // ---- Native HTTP bridge (Android.httpRequestEx -> Android.httpRequest -> fetch) ----
   const EX_CB = {};
-  let EX_ID = 0;
+  let EX_ID = 1000000; // keeps ids apart from index.html's own native requests
   global.__natEx = function (id, status, b64, headersJson, finalUrl) {
     const fn = EX_CB[id];
     delete EX_CB[id];
@@ -1488,6 +1488,7 @@
     const outStreams = [];
     const outSubs = [];
     const seenUrls = new Set();
+    let lastErr = null;
 
     for (const cand of candidates) {
       try {
@@ -1534,12 +1535,12 @@
             })).filter(x => x.url)
           });
         }
-      } catch (_) {}
+      } catch (e) { lastErr = e; }
       // For playback, stop as soon as we have streams unless downloading where all qualities help
       if (!isDl && outStreams.length > 0) break;
     }
 
-    if (!outStreams.length) return { ok: false, error: "No streams returned" };
+    if (!outStreams.length) return { ok: false, error: lastErr ? String(lastErr.message || lastErr) : "Provider returned no playable streams for this title" };
     return { ok: true, streams: outStreams, subs: outSubs };
   }
 
