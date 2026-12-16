@@ -93,7 +93,7 @@ object MovieBoxNetworkClient {
         val ascii = Normalizer.normalize(value, Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "")
             .lowercase(Locale.ROOT)
-            .replace(Regex("\\([^)]*\\)|\\[[^]]*]|\\{[^}]*}"), " ")
+            .replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]|\\{[^\\}]*\\}"), " ")
         return ascii.replace(Regex("[^a-z0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
     }
 
