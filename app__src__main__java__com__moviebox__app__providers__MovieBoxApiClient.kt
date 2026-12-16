@@ -134,24 +134,43 @@ object MovieBoxApiClient {
 
     // ---------- session ----------
 
+    private fun snippet(s: String?): String = (s ?: "").replace(Regex("\\s+"), " ").take(90)
+
+    /** Tries the ranking-list trick first, then a guest visitor-login, on every host; reports every failure. */
     @Synchronized
     private fun bootstrap(force: Boolean = false): String {
         if (token.isNotBlank() && !force) return token
-        var last: Throwable? = null
+        val failures = ArrayList<String>()
         for (host in BOOTSTRAP_HOSTS) {
-            val url = host + BOOTSTRAP_PATH
+            val name = host.substringAfter("://").substringBefore(".")
+            // A) token comes back in the x-user header of a normal signed GET
             try {
+                val url = host + BOOTSTRAP_PATH
                 val req = Request.Builder().url(url).headers(authHeaders("GET", url, null, false)).get().build()
                 http.newCall(req).execute().use { resp ->
-                    val xUser = resp.header("x-user") ?: error("no token header (HTTP ${resp.code})")
-                    val fresh = JSONObject(xUser).optString("token")
-                    if (fresh.isBlank()) error("empty token from server")
-                    token = fresh
+                    val xUser = resp.header("x-user")
+                    val fresh = if (xUser != null) JSONObject(xUser).optString("token") else ""
+                    if (fresh.isNotBlank()) { token = fresh; return token }
+                    failures.add("$name A:${resp.code} ${snippet(resp.body?.string())}")
                 }
-                return token
-            } catch (t: Throwable) { last = t }
+            } catch (t: Throwable) { failures.add("$name A:${t.message?.take(60)}") }
+            // B) guest login
+            try {
+                val url = "$host/wefeed-mobile-bff/user-api/visitor-login"
+                val body = "{}"
+                val req = Request.Builder().url(url).headers(authHeaders("POST", url, body, false))
+                    .post(body.toRequestBody(CONTENT_TYPE.toMediaType())).build()
+                http.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    val xUser = resp.header("x-user")
+                    var fresh = if (xUser != null) JSONObject(xUser).optString("token") else ""
+                    if (fresh.isBlank()) fresh = try { JSONObject(raw).optJSONObject("data")?.optString("token").orEmpty() } catch (_: Throwable) { "" }
+                    if (fresh.isNotBlank()) { token = fresh; return token }
+                    failures.add("$name B:${resp.code} ${snippet(raw)}")
+                }
+            } catch (t: Throwable) { failures.add("$name B:${t.message?.take(60)}") }
         }
-        error("MovieBox API: could not bootstrap token: ${last?.message}")
+        error("MovieBox API token failed [" + failures.joinToString(" | ") + "]")
     }
 
     private fun api(method: String, pathOrUrl: String, body: JSONObject? = null, retry: Boolean = true): JSONObject {
@@ -167,7 +186,7 @@ object MovieBoxApiClient {
                 bootstrap(force = true)
                 return api(method, pathOrUrl, body, retry = false)
             }
-            if (!resp.isSuccessful) error("MovieBox API HTTP ${resp.code}")
+            if (!resp.isSuccessful) error("MovieBox API HTTP ${resp.code} ${snippet(resp.body?.string())}")
             return JSONObject(resp.body?.string().orEmpty())
         }
     }

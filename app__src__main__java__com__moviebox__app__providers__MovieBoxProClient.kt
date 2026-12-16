@@ -107,7 +107,7 @@ object MovieBoxProClient {
             try {
                 http.newCall(req).execute().use { response ->
                     val raw = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) throw IllegalStateException("MovieBox Pro HTTP ${response.code}")
+                    if (!response.isSuccessful) throw IllegalStateException("MovieBox Pro HTTP ${response.code} ${raw.replace(Regex("\\s+"), " ").take(90)} @${hosts[index].substringAfter("://").substringBefore(".")} $endpoint")
                     response.header("x-user")?.let { h ->
                         try { JSONObject(h).let { token = it.optString("token", token); userId = it.optString("userId", userId) } } catch (_: Exception) {}
                     }
