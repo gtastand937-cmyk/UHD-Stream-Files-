@@ -1,3 +1,4 @@
+
 name: Build UHD Stream APK
 
 on:
@@ -39,6 +40,10 @@ jobs:
 
           for line_number, raw in enumerate(manifest.read_text(encoding="utf-8").splitlines(), 1):
               if not raw.strip():
+                  continue
+
+              # Skip the tab-separated column header, if present.
+              if raw.strip().lower() == "flattened archive path\toriginal project path":
                   continue
 
               # Current manifest format: original/path <- flattened_filename
