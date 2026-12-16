@@ -1742,6 +1742,7 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 // MovieBox is the preferred playback/download resolver. Its API is never used as a catalogue.
 const PROVS=[
   {id:"moviebox_internal",pname:"MovieBox Internal",primary:true},
+  {id:"moviebox_api",pname:"MovieBox API"},
   {id:"castle",pname:"Castle"},
   {id:"movieboxweb",pname:"MovieBox Web"}
 ];
@@ -1760,8 +1761,9 @@ function provCall(method,...args){
 const provPriority=v=>{
   const p=String(v&&v.provider||"");
   if(p==="moviebox_internal")return 0;
-  if(p==="castle")return 1;
-  if(p==="movieboxweb")return 2;
+  if(p==="moviebox_api")return 1;
+  if(p==="castle")return 2;
+  if(p==="movieboxweb")return 3;
   return 9;
 };
 const sortVersByPriority=arr=>arr.slice().sort((a,b)=>provPriority(a)-provPriority(b));
