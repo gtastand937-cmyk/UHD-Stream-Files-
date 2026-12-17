@@ -182,7 +182,9 @@ document.addEventListener("keydown",e=>{
   const picking=!!q("#tvPick");
   if(mode!=="tv"&&!picking)return;
   const a=document.activeElement,list=items(),inside=list.includes(a);
-  if(e.key==="Enter"){
+  if(e.key==="Enter"||e.keyCode===13||e.keyCode===23){
+    // a remote's OK button doesn't open a <select>, so open our own list
+    if(a.tagName==="SELECT"){e.preventDefault();openSel(a);return}
     if(inside&&!a.matches("button,a,input,select,textarea")){e.preventDefault();a.click()}
     return;
   }

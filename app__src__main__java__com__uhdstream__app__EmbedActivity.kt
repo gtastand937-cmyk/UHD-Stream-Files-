@@ -21,6 +21,24 @@ import java.net.URL
 /** YouTube / Twitch live channels in their official embedded players. Buttons sit above the video, not on it. */
 class EmbedActivity : AppCompatActivity() {
     private lateinit var web: WebView
+    private lateinit var bar: LinearLayout
+    private val hideBar = Runnable { bar.visibility = android.view.View.GONE }
+
+    private fun showBar() {
+        bar.visibility = android.view.View.VISIBLE
+        bar.removeCallbacks(hideBar)
+        bar.postDelayed(hideBar, 5000)
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode != android.view.KeyEvent.KEYCODE_BACK) {
+            val hidden = bar.visibility != android.view.View.VISIBLE
+            showBar()
+            if (hidden) { bar.getChildAt(0).requestFocus(); return true }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private val base = "https://com.uhdstream.app/"
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -40,7 +58,7 @@ class EmbedActivity : AppCompatActivity() {
             webChromeClient = WebChromeClient()
         }
         fun btn(label: String, action: () -> Unit) = Button(this).apply { text = label; setOnClickListener { action() } }
-        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         bar.addView(btn("←") { finish() })
         bar.addView(TextView(this).apply { text = d.optString("title"); setTextColor(Color.WHITE); maxLines = 1 },
             LinearLayout.LayoutParams(0, -2, 1f))
@@ -52,6 +70,12 @@ class EmbedActivity : AppCompatActivity() {
             addView(bar)
             addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         })
+
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+            .hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        web.setOnTouchListener { _, _ -> showBar(); false }
+        showBar()
 
         if (twitch) {
             val name = Regex("twitch\\.tv/([A-Za-z0-9_]+)").find(url)?.groupValues?.get(1) ?: return fail()
@@ -71,7 +95,11 @@ class EmbedActivity : AppCompatActivity() {
     }
 
     private fun show(script: String) = web.loadDataWithBaseURL(base,
-        "<style>html,body,#p{margin:0;width:100%;height:100%;background:#000}</style><div id=\"p\"></div>$script",
+        "<style>html,body,#p{margin:0;width:100%;height:100%;background:#000}</style><div id=\"p\"></div>$script" +
+        // Stretch the 16:9 video to the whole screen, then enlarge to 109%
+        "<style>iframe{position:fixed;left:50%;top:50%;width:100vw!important;height:56.25vw!important;border:0}</style>" +
+        "<script>setInterval(function(){var f=document.querySelector('iframe');if(f)f.style.transform=" +
+        "'translate(-50%,-50%) scale(1.09,'+(innerHeight/(innerWidth*0.5625)*1.09)+')'},500)</script>",
         "text/html", "UTF-8", null)
 
     private fun fail() {

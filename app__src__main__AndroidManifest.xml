@@ -22,11 +22,13 @@
             </intent-filter>
         </activity>
         <activity android:name=".PlayerActivity" android:exported="false"
+            android:screenOrientation="sensorLandscape"
             android:theme="@style/PlayerTheme"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
         <service android:name=".DownloadService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <activity android:name=".EmbedActivity" android:exported="false"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
     </application>
 </manifest>

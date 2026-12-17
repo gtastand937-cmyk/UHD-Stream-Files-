@@ -548,6 +548,8 @@ class PlayerActivity : AppCompatActivity() {
         root.addView(loadingBox, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         if (isLive) {
             // Live TV: only back, speed and play/pause
+            playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+            playerView.videoSurfaceView?.apply { scaleX = 1.09f; scaleY = 1.09f }
             for (i in topBar.childCount - 1 downTo 1) if (topBar.getChildAt(i) !== titleView) topBar.removeViewAt(i)
             topBar.addView(barBtn("Speed") { speedDialog() })
             playerView.setShowRewindButton(false)
