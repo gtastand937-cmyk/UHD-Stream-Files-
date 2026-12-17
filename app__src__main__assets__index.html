@@ -1057,6 +1057,7 @@ document.addEventListener("DOMContentLoaded",()=>{
   </div>
 </div>
 
+<script src="vega.js"></script>
 <script src="sources.js" defer></script>
 <script>
 const DEF={wp:"",mp:"",base:"",proxy:""};
@@ -1717,6 +1718,25 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 // No stream providers are installed. TMDB / Cinemeta remain the catalogue layer only.
 // A provider is {id,pname} and is searched and resolved independently through the native bridge.
 const PROVS=[];
+function syncVegaProviders(){
+  if(!window.VegaHub)return;
+  const manifest=VegaHub.getManifest()||[];
+  PROVS.splice(0,PROVS.length,...manifest.map(p=>({id:p.value,pname:p.display_name||p.value})));
+  const off=new Set(manifest.filter(p=>!VegaHub.isEnabled(p.value)).map(p=>p.value));
+  window.PROVIDER_OFF=off;
+  if(typeof renderSources==="function")renderSources();
+}
+window.addEventListener("vega:manifest",syncVegaProviders);
+(async function bootVegaProviders(){
+  if(!window.VegaHub)return;
+  try{
+    await VegaHub.init();
+    syncVegaProviders();
+    // Wait for the latest manifest before refreshing the visible provider list.
+    await VegaHub.refreshManifest(true);
+    syncVegaProviders();
+  }catch(e){console.warn("Vega provider startup:",e)}
+})();
 const PROV_ERR={};const PROV_SERR={};
 // limits how many providers search at once so ~50 sources don't flood the network
 const provGate=(()=>{let n=0;const q=[];return fn=>new Promise((ok,no)=>{const run=()=>{n++;fn().then(ok,no).finally(()=>{n--;if(q.length)q.shift()()})};n<8?run():q.push(run)})})();
@@ -1771,19 +1791,15 @@ async function resolveProvidersStreaming(title,year,onChunk){
   const jobs=enabledNativeProviders().map(p=>provGate(async()=>{
     try{
       let rows,items;
-      {
-      const r=await provCall("providerSearch",p.id,String(title||""),String(year||""),isTv);
+      const r=await VegaHub.search(p.id,String(title||""),1);
       if(!r||!r.ok)throw new Error(r&&r.error||"provider search failed");
       rows=Array.isArray(r.items)?r.items:[];
       items=rows.map(x=>({
-        provider:p.id,subjectId:String(x.id||""),detailPath:String(x.detailPath||""),
-        pname:p.pname,lang:(x.langs&&x.langs[0]&&x.langs[0].id)||"",
-        langName:(x.langs&&x.langs[0]&&x.langs[0].name)||"Original",
-        providerTitle:String(x.name||title||""),providerYear:String(x.year||""),
-        fallbackSubjectId:String(x.fallbackSubjectId||""),fallbackDetailPath:String(x.fallbackDetailPath||""),
-        isTv:!!x.isTv
+        provider:p.id,subjectId:String(x.id||x.vegaLink||""),vegaLink:String(x.vegaLink||x.id||""),
+        pname:p.pname,lang:"",langName:"Original",
+        providerTitle:String(x.name||title||""),providerYear:String(x.year||year||""),
+        isTv:!!x.isTv,needsMetaLookup:true
       })).filter(x=>x.subjectId);
-      }
       PROV_ERR[p.id]=items.length?"":(rows.length?"results found but none had a usable id":"no match for \""+String(title||"")+"\" ("+(year||"?")+")");
       if(items.length&&typeof onChunk==="function")onChunk(items);
       return items;
@@ -1807,8 +1823,7 @@ async function requestPlay(v,withEpisode,se,ep,isDl){
   const key=streamCacheKey(v,se,ep,isDl);
   if(window.__providerStreamCache&&window.__providerStreamCache[key])return window.__providerStreamCache[key];
   let r;
-  r=await provCall("providerStreams",String(v.provider),String(v.subjectId),v.isTv?1:0,
-    Number(se)||0,Number(ep)||0,String(v.lang||v.detailPath||""));
+  r=await VegaHub.streams(String(v.provider),v,Number(se)||0,Number(ep)||0,!!isDl);
   if(!r||!r.ok){PROV_SERR[v.provider]=String(r&&r.error||"No streams returned").slice(0,300);return {code:1,data:{hasResource:false,streams:[],error:r&&r.error||"No streams returned"}}}
   PROV_SERR[v.provider]="";
   const streams=Array.isArray(r.streams)?r.streams:[];
@@ -2938,17 +2953,7 @@ async function getCaps(x){
 }
 
 // ---- one-time cleanup of stored data from providers that no longer exist ----
-(function(){
-  try{
-    if(localStorage.getItem("legacy_providers_cleaned_v2"))return;
-    const c=JSON.parse(localStorage.getItem("cfg2")||"null");
-    if(c&&typeof c==="object"){delete c.base;delete c.proxy;localStorage.setItem("cfg2",JSON.stringify(c))}
-    ["provOff1","addons1","prov_castle","prov_mobile","prov_web","prov_showbox","prov_4k","sb_cookie"].forEach(k=>localStorage.removeItem(k));
-    Object.keys(localStorage).filter(k=>/^vega/i.test(k)).forEach(k=>localStorage.removeItem(k));
-    localStorage.setItem("legacy_providers_cleaned_v2","1");
-  }catch(e){}
-  try{if(window.indexedDB)indexedDB.deleteDatabase("vega_modules_v1")}catch(e){}
-})();
+// Vega provider storage is persistent; do not clear its manifest or IndexedDB module cache.
 </script>
 <script src="tv.js"></script>
 </body>

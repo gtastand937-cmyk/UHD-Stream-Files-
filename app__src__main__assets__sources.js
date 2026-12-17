@@ -14,10 +14,17 @@ function renderSources(){
   const list=$("#provList");if(!list)return;
   list.innerHTML=PROVS.length?PROVS.map(p=>swRow("data-prov",p.id,p.pname,"Streaming provider",!OFF.has(p.id))).join(""):'<div class="set-row"><div class="set-row-text"><b>No streaming providers installed</b><small>TMDB and Cinemeta provide the catalogue only</small></div></div>';
 }
+if(window.VegaHub){
+  const sync=()=>{OFF.clear();(VegaHub.getManifest()||[]).forEach(p=>{if(!VegaHub.isEnabled(p.value))OFF.add(p.value)});window.PROVIDER_OFF=OFF;renderSources()};
+  window.addEventListener("vega:manifest",sync);
+  setTimeout(sync,0);
+}
 const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
   const k=e.target.dataset.prov;if(!k)return;
   OFF.has(k)?OFF.delete(k):OFF.add(k);
-  saveJson("provOff1",[...OFF]);window.PROVIDER_OFF=OFF;renderSources();
+  saveJson("provOff1",[...OFF]);window.PROVIDER_OFF=OFF;
+  if(window.VegaHub)window.VegaHub.setEnabled(k,!OFF.has(k));
+  renderSources();
   // Refresh the catalogue immediately so enabled/disabled providers take effect
   // without requiring an app restart.
   if(typeof reset==="function")reset();
