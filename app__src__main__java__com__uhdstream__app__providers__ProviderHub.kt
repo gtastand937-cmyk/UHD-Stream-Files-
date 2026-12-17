@@ -4,8 +4,6 @@ import android.content.Context
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlinx.coroutines.runBlocking
-import com.uhdstream.app.providers.castle.CastleNetworkClient
 
 /**
  * Single entry point the WebView bridge talks to. Every provider call is isolated: any exception
@@ -17,9 +15,6 @@ import com.uhdstream.app.providers.castle.CastleNetworkClient
  */
 object ProviderHub {
     private const val TAG = "ProviderHub"
-    const val CASTLE_TV = "castle_tv"
-    const val MOVIEBOX_WEB = "moviebox_web"
-
 
     @Volatile private var ready = false
 
@@ -110,83 +105,16 @@ object ProviderHub {
 
     /** @param isTv 1 = series, 0 = movie, -1 = unknown */
     fun search(provider: String, title: String, year: String, isTv: Int): String = guarded {
-        val out = JSONArray()
-        when (provider) {
-            CASTLE_TV -> {
-                val found = runBlocking { CastleNetworkClient.search(title, 1) }
-                for (item in found) {
-                    if (!filterSubject(item.name, item.year, item.isTvShow, title, year, isTv)) continue
-                    val langs = JSONArray()
-                    item.resourceDetectors.forEach { langs.put(lang(it.resourceId, it.name)) }
-                    val firstLang = item.resourceDetectors.firstOrNull()?.resourceId ?: ""
-                    out.put(JSONObject()
-                        .put("id", item.id)
-                        .put("name", item.name)
-                        .put("year", item.year ?: "")
-                        .put("isTv", item.isTvShow)
-                        .put("poster", item.poster)
-                        .put("detailPath", firstLang)
-                        .put("langs", langs))
-                }
-            }
-            MOVIEBOX_WEB -> {
-                for (item in MovieBoxNetworkClient.search(title, year, isTv)) {
-                    if (!looseTitleMatches(title, item.title, year, item.year) || !yearOk(year, item.year) ||
-                        (isTv >= 0 && (isTv == 1) != item.isTv)) continue
-                    // One candidate per MovieBox audio/dub ID. The actual detail path is
-                    // retained separately for MovieBox's play and caption endpoints.
-                    val langs = JSONArray().put(lang("", item.language))
-                    out.put(JSONObject()
-                        .put("id", item.id)
-                        .put("name", item.title)
-                        .put("year", item.year)
-                        .put("isTv", item.isTv)
-                        .put("poster", item.poster)
-                        .put("detailPath", item.detailPath)
-                        .put("fallbackSubjectId", item.fallbackId)
-                        .put("fallbackDetailPath", item.fallbackPath)
-                        .put("langs", langs))
-                }
-            }
-            else -> throw IllegalArgumentException("unknown provider $provider")
-        }
-        val result = JSONObject().put("ok", true).put("items", out)
-        result.toString()
+        // No stream providers are installed; add a branch per provider here.
+        throw IllegalArgumentException("unknown provider $provider")
     }
 
     private fun filterSubject(name: String, got: String?, gotTv: Boolean, want: String, wantYear: String, isTv: Int) =
         titleMatches(want, name) && yearOk(wantYear, got) && (isTv < 0 || (isTv == 1) == gotTv)
 
     fun streams(provider: String, subjectId: String, isTv: Int, season: Int, episode: Int, resourceId: String): String = guarded {
-        val streams = JSONArray()
-        val subs = JSONArray()
-        val se = season.coerceAtLeast(1)
-        val ep = episode.coerceAtLeast(1)
-        when (provider) {
-            CASTLE_TV -> {
-                val result = runBlocking {
-                    CastleNetworkClient.getPlayInfo(subjectId, episode.coerceAtLeast(1), season.coerceAtLeast(1),
-                        resourceId.takeIf { it.isNotBlank() })
-                }
-                val headers = JSONObject().put("User-Agent", "okhttp/4.9.0")
-                for (item in result.streamList) {
-                    if (item.cookie.isNotBlank()) headers.put("Cookie", item.cookie)
-                    streams.put(streamJson(item.url, "", item.quality, "Castle TV ${item.quality}",
-                        headers, "", item.size))
-                }
-                for (item in result.subTitleList) {
-                    subs.put(subJson(item.url, item.language, item.language))
-                }
-            }
-            MOVIEBOX_WEB -> {
-                val result = MovieBoxNetworkClient.streams(subjectId, isTv, season, episode, resourceId)
-                for (i in 0 until result.streams.length()) streams.put(result.streams.opt(i))
-                for (i in 0 until result.subtitles.length()) subs.put(result.subtitles.opt(i))
-            }
-            else -> throw IllegalArgumentException("unknown provider $provider")
-        }
-        if (streams.length() == 0) throw IllegalStateException("no playable streams returned")
-        JSONObject().put("ok", true).put("streams", streams).put("subs", subs).toString()
+        // No stream providers are installed; add a branch per provider here.
+        throw IllegalArgumentException("unknown provider $provider")
     }
 
     private fun digits(q: String): Int = q.filter { it.isDigit() }.toIntOrNull() ?: 0

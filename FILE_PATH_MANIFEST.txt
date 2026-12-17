@@ -9,12 +9,9 @@ app__src__main__AndroidManifest.xml	app/src/main/AndroidManifest.xml
 app__src__main__java__com__uhdstream__app__PlayerActivity.kt	app/src/main/java/com/uhdstream/app/PlayerActivity.kt
 app__src__main__java__com__uhdstream__app__MainActivity.kt	app/src/main/java/com/uhdstream/app/MainActivity.kt
 app__src__main__java__com__uhdstream__app__providers__PlaylistParser.kt	app/src/main/java/com/uhdstream/app/providers/PlaylistParser.kt
-app__src__main__java__com__uhdstream__app__providers__StremioAddons.kt	app/src/main/java/com/uhdstream/app/providers/StremioAddons.kt
 app__src__main__java__com__uhdstream__app__providers__ExternalSources.kt	app/src/main/java/com/uhdstream/app/providers/ExternalSources.kt
 app__src__main__java__com__uhdstream__app__providers__AppDohDns.kt	app/src/main/java/com/uhdstream/app/providers/AppDohDns.kt
 app__src__main__java__com__uhdstream__app__providers__ProviderHub.kt	app/src/main/java/com/uhdstream/app/providers/ProviderHub.kt
-app__src__main__java__com__uhdstream__app__providers__castle__CastleNetworkClient.kt	app/src/main/java/com/uhdstream/app/providers/castle/CastleNetworkClient.kt
-app__src__main__java__com__uhdstream__app__providers__castle__CastleModels.kt	app/src/main/java/com/uhdstream/app/providers/castle/CastleModels.kt
 app__src__main__assets__sources.js	app/src/main/assets/sources.js
 app__src__main__assets__tv.js	app/src/main/assets/tv.js
 app__src__main__assets__intro_9x16.mp4	app/src/main/assets/intro_9x16.mp4
@@ -25,4 +22,3 @@ app__src__main__res__values__themes.xml	app/src/main/res/values/themes.xml
 app__src__main__res__mipmap-xxxhdpi__ic_launcher.png	app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 app__src__main__res__drawable-nodpi__ic_launcher_fg.png	app/src/main/res/drawable-nodpi/ic_launcher_fg.png
 app__src__main__res__mipmap-anydpi-v26__ic_launcher.xml	app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
-app__src__main__java__com__uhdstream__app__providers__MovieBoxNetworkClient.kt	app/src/main/java/com/uhdstream/app/providers/MovieBoxNetworkClient.kt

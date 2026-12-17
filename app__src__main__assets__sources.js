@@ -12,7 +12,7 @@ const swRow=(attr,id,name,note,on,extra)=>`<div class="set-row"><div class="set-
 
 function renderSources(){
   const list=$("#provList");if(!list)return;
-  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,p.id==="castle_tv"?"Castle TV streaming provider":(p.vega?"Vega manifest provider (stream + download)":"Streaming provider"),!OFF.has(p.id))).join("");
+  list.innerHTML=PROVS.length?PROVS.map(p=>swRow("data-prov",p.id,p.pname,"Streaming provider",!OFF.has(p.id))).join(""):'<div class="set-row"><div class="set-row-text"><b>No streaming providers installed</b><small>TMDB and Cinemeta provide the catalogue only</small></div></div>';
 }
 const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
   const k=e.target.dataset.prov;if(!k)return;
