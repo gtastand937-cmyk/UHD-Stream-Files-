@@ -6,6 +6,12 @@ function saveJson(key,v){try{localStorage.setItem(key,JSON.stringify(v));return 
 
 const OFF=new Set((loadJson("provOff1",[])||[]));
 window.PROVIDER_OFF=OFF;
+// providers the manifest flags as broken upstream are listed but start switched off (decided once per provider)
+function applyProviderDefaults(){
+  const seen=new Set(loadJson("provSeen1",[])||[]);let ch=false;
+  PROVS.forEach(p=>{if(!seen.has(p.id)){seen.add(p.id);if(p.upDisabled)OFF.add(p.id);ch=true}});
+  if(ch){saveJson("provSeen1",[...seen]);saveJson("provOff1",[...OFF])}
+}
 
 // ---- settings ----
 const swRow=(attr,id,name,note,on,extra)=>`<div class="set-row"><div class="set-row-text"><b>${esc(name)}</b>${note?`<small>${esc(note)}</small>`:""}</div>${extra||""}<button class="set-switch${on?" on":""}" ${attr}="${esc(id)}" role="switch" aria-checked="${!!on}" aria-label="${esc(name)}"></button></div>`;
@@ -21,12 +27,33 @@ function renderProvStat(){
   else{head=n+" providers";sub="Preparing…"}
   el.innerHTML='<div class="set-row-text"><b>'+esc(head)+'</b><small>'+esc(sub)+'</small></div>';
 }
+function renderDefProvs(){
+  const box=$("#defProvBox");if(!box)return;
+  const cur=getDefProvs(),opts=PROVS.filter(p=>!OFF.has(p.id)).slice().sort((a,b)=>a.pname.localeCompare(b.pname));
+  const rows=[0,1,2,3,4].map(i=>{
+    const sel=cur[i]||"";
+    const o='<option value="">— none —</option>'+opts.map(p=>`<option value="${esc(p.id)}"${p.id===sel?" selected":""}>${esc(p.pname)}</option>`).join("");
+    return `<div class="set-row"><div class="set-row-text"><b>${i+1}${i===0?" · tried first":""}</b></div><select class="def-sel" data-def="${i}">${o}</select></div>`;
+  }).join("");
+  box.innerHTML='<div class="set-row"><div class="set-row-text"><small>Tried first, in this order, for every title. If none of them has it, the other providers are used automatically.</small></div></div>'+rows+
+    '<div class="set-row"><div class="set-row-text"><b>Reset order</b><small>Castle · MovieBox Web · 1Flex · HdHub4u · MX Player</small></div><button class="def-reset" id="defReset">Reset</button></div>';
+}
 function renderSources(){
   const list=$("#provList");if(!list)return;
+  applyProviderDefaults();
   renderProvStat();
-  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,(p.vtype?p.vtype+" · ":"")+"stream + download",!OFF.has(p.id))).join("");
+  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,(p.vtype?p.vtype+" · ":"")+"stream + download"+(p.upDisabled?" · flagged broken upstream":""),!OFF.has(p.id))).join("");
+  renderDefProvs();
 }
 window.addEventListener("vega:install",renderProvStat);
+const defBox=$("#defProvBox");if(defBox){
+  defBox.onchange=e=>{
+    if(!e.target.classList.contains("def-sel"))return;
+    const vals=[...defBox.querySelectorAll(".def-sel")].map(x=>x.value).filter(Boolean);
+    setDefProvs(vals);renderDefProvs();
+  };
+  defBox.onclick=e=>{if(e.target.id==="defReset"){setDefProvs(DEF_FALLBACK.slice());renderDefProvs()}};
+}
 const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
   const k=e.target.dataset.prov;if(!k)return;
   OFF.has(k)?OFF.delete(k):OFF.add(k);

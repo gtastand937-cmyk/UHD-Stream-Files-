@@ -862,6 +862,20 @@ h1 b{-webkit-text-fill-color:transparent;color:transparent;background-clip:text;
   h1 b,#dlGo,.dl-acts button.pri,#uhdConfirm button.go,.tab.on,#set.open div,#uhdConfirm .cbox{animation:none}
   .c,.ib,.play,.more{transition:none}
 }
+#pload{position:fixed;inset:0;z-index:100000;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#pload.open{display:flex}
+#pload .pl-frame{width:100%;aspect-ratio:16/9;max-height:100%;position:relative;overflow:hidden;background:#07102b}
+#pload #plImg{position:absolute;inset:0;background-size:cover;background-position:center;animation:plzoom 9s ease-out both}
+#pload .pl-frame::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 55%,rgba(0,0,0,.55))}
+#pload .pl-title{color:#fff;font:700 16px system-ui;text-align:center;padding:0 22px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pload .pl-line{width:68%;height:3px;border-radius:3px;background:rgba(255,255,255,.14);position:relative;overflow:hidden}
+#pload .pl-line i{position:absolute;top:0;bottom:0;width:38%;border-radius:3px;background:linear-gradient(90deg,transparent,#fff,transparent);box-shadow:0 0 12px 2px rgba(255,255,255,.55);animation:plshine 1.05s linear infinite}
+#pload .pl-txt{color:rgba(255,255,255,.7);font:600 12.5px system-ui;letter-spacing:.3px}
+#pload #plX{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:12px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:18px;z-index:2}
+@keyframes plshine{from{left:-40%}to{left:102%}}
+@keyframes plzoom{from{transform:scale(1.08)}to{transform:scale(1)}}
+#setPanel .def-sel{max-width:52%;padding:8px 10px;border-radius:10px;background:var(--card);color:var(--tx);border:1px solid var(--line);font-size:13.5px}
+#setPanel .def-reset{padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ac2);font-weight:700}
 </style>
 </head>
 <body>
@@ -952,6 +966,13 @@ document.addEventListener("DOMContentLoaded",()=>{
     <div class="cardbox">
       <div id="provStat" class="set-row"></div>
       <div id="provList"></div>
+    </div>
+  </div>
+
+  <div class="set-group">
+    <div class="set-title">Default streaming providers</div>
+    <div class="cardbox">
+      <div id="defProvBox"></div>
     </div>
   </div>
 
@@ -1065,6 +1086,13 @@ document.addEventListener("DOMContentLoaded",()=>{
   </div>
 </div>
 
+<div id="pload" aria-live="polite">
+  <button id="plX" aria-label="Cancel">✕</button>
+  <div class="pl-frame"><div id="plImg"></div></div>
+  <div class="pl-title" id="plTitle"></div>
+  <div class="pl-line"><i></i></div>
+  <div class="pl-txt">Finding stream…</div>
+</div>
 <script src="vega.js"></script>
 <script src="sources.js" defer></script>
 <script>
@@ -1331,7 +1359,7 @@ function reset(){
   LOAD_TOKEN++;busy=false;page=1;items=[];end=false;SEEN_TITLES=new Set();
   $("#grid").innerHTML="";$("#shelves").innerHTML="";$("#spotlight").hidden=true;$("#more").hidden=true;load();
 }
-function enabledNativeProviders(){return PROVS.filter(p=>!(window.PROVIDER_OFF&&window.PROVIDER_OFF.has(p.id)))}
+function enabledNativeProviders(){return PROVS.filter(p=>!(window.PROVIDER_OFF&&window.PROVIDER_OFF.has(p.id))).sort((a,b)=>provRank(a.id)-provRank(b.id))}
 
 let LOAD_TOKEN=0;
 async function load(){
@@ -1609,7 +1637,7 @@ function renderDet(it,m){
   const year=String(m.releaseInfo||it.releaseInfo||"").slice(0,4);
   const unreleasedDate=isUnreleased(m,year);
   const trailer=extractTrailer(m);
-  D={id:m.id||it.id,type:m.type||it.type,title:cleanTitle,origTitle,altTitles,year,seasons,se:0,ep:0,vers:[],v:0,mature:!!(it._mature||needsAgeConfirm(m)),unreleased:unreleasedDate,trailer,unavailable:false};
+  D={bg:String(it.background||m.background||it.image||""),id:m.id||it.id,type:m.type||it.type,title:cleanTitle,origTitle,altTitles,year,seasons,se:0,ep:0,vers:[],v:0,mature:!!(it._mature||needsAgeConfirm(m)),unreleased:unreleasedDate,trailer,unavailable:false};
   const meta=[year,m.country].filter(Boolean).join(" · ");
   const stars=(m.cast||[]).filter(Boolean).slice(0,6).join(", ");
 
@@ -1728,15 +1756,15 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 const PROVS=[];
 const PROV_ERR={};const PROV_SERR={};
 // ---- every working provider from the Vega manifest is registered as a stream/download source ----
-// Providers the manifest marks disabled:true are broken upstream and are skipped.
+// Providers the manifest flags disabled:true are listed too, but start switched off in Settings.
 function syncVegaProvs(){
   try{
     const man=(window.VegaHub&&VegaHub.getManifest&&VegaHub.getManifest())||[];
     let added=0;
     man.forEach(m=>{
-      if(!m||!m.value||m.disabled)return;
+      if(!m||!m.value)return;
       if(PROVS.some(x=>x.id===m.value||x.vega===m.value))return;
-      PROVS.push({id:String(m.value),pname:String(m.display_name||m.value),vega:String(m.value),vtype:String(m.type||"")});added++;
+      PROVS.push({id:String(m.value),pname:String(m.display_name||m.value),vega:String(m.value),vtype:String(m.type||""),upDisabled:!!m.disabled});added++;
     });
     if(added&&typeof renderSources==="function")renderSources();
   }catch(e){}
@@ -1746,7 +1774,7 @@ window.addEventListener("vega:manifest",syncVegaProvs);
 // first launch: download + cache every provider module (progress is shown in Settings > Providers)
 try{if(window.VegaHub&&VegaHub.init)VegaHub.init()}catch(e){}
 // limits how many providers search at once so ~50 sources don't flood the network
-const provGate=(()=>{let n=0;const q=[];return fn=>new Promise((ok,no)=>{const run=()=>{n++;fn().then(ok,no).finally(()=>{n--;if(q.length)q.shift()()})};n<8?run():q.push(run)})})();
+const provGate=(()=>{let n=0;const q=[];const next=()=>{if(!q.length)return;q.sort((a,b)=>a.pr-b.pr);q.shift().run()};return (fn,pr)=>new Promise((ok,no)=>{const run=()=>{n++;fn().then(ok,no).finally(()=>{n--;next()})};if(pr<10||n<8)run();else q.push({pr:pr==null?99:pr,run})})})();
 // ---- MovieBox Web via the Vega manifest (vega.js loads the provider's own modules from the manifest CDN) ----
 const VNUM={one:"1",two:"2",three:"3",four:"4",five:"5",six:"6",seven:"7",eight:"8",nine:"9",ten:"10",ii:"2",iii:"3",iv:"4",vi:"6"};
 const vNorm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g," ").replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim();
@@ -1822,12 +1850,13 @@ function provCall(method,...args){
     try{Android[method](id,...args)}catch(e){clearTimeout(t);delete NP[id];no(e)}
   });
 }
-const provPriority=v=>{
-  const p=String(v&&v.provider||"");
-  if(p==="castle")return 0;
-  if(p==="movieBoxWeb")return 1;
-  return 9;
-};
+// default streaming providers: tried first, in this order (editable in Settings). Others are the automatic fallback.
+const DEF_FALLBACK=["castle","movieBoxWeb","1flex","hdhub4u","mxplayer"];
+let DEF_PROVS=(()=>{try{const a=JSON.parse(localStorage.getItem("defProv1"));if(Array.isArray(a))return a.map(String).filter(Boolean).slice(0,5)}catch(e){}return DEF_FALLBACK.slice()})();
+window.getDefProvs=()=>DEF_PROVS.slice();
+window.setDefProvs=list=>{DEF_PROVS=[...new Set((list||[]).map(String).filter(Boolean))].slice(0,5);try{localStorage.setItem("defProv1",JSON.stringify(DEF_PROVS))}catch(e){}};
+const provRank=id=>{const i=DEF_PROVS.indexOf(String(id));if(i>=0)return i;const j=PROVS.findIndex(p=>p.id===id);return 10+(j<0?999:j)};
+const provPriority=v=>provRank(v&&v.provider);
 const sortVersByPriority=arr=>arr.slice().sort((a,b)=>provPriority(a)-provPriority(b));
 const verKey=v=>`${v?.provider||""}|${v?.subjectId||""}|${v?.lang||""}`;
 const streamCacheKey=(v,se,ep,isDl)=>`${verKey(v)}|${se||0}|${ep||0}|${isDl?1:0}`;
@@ -1862,9 +1891,11 @@ function getPlayableVers(se,ep){
   return (map[`${se||0}:${ep||0}`]||[]).slice();
 }
 
-async function resolveProvidersStreaming(title,year,onChunk){
+async function resolveProvidersStreaming(title,year,onChunk,onProvDone){
   const isTv=(typeof D!=="undefined"&&D&&D.type==="series")?1:0;
   const jobs=enabledNativeProviders().map(p=>provGate(async()=>{
+    // the user already moved on to another title: skip searches that were still waiting in the queue
+    if(typeof D!=="undefined"&&D&&D.title&&String(D.title)!==String(title))return [];
     try{
       let rows,items;
       if(p.vega){items=await vegaCandidates(p,title,year,isTv);rows=items}
@@ -1887,8 +1918,8 @@ async function resolveProvidersStreaming(title,year,onChunk){
     }catch(e){
       PROV_ERR[p.id]=String(e&&e.message||e).slice(0,700);
       return [];
-    }
-  }));
+    }finally{try{if(typeof onProvDone==="function")onProvDone(p.id)}catch(_){}}
+  },provRank(p.id)));
   const results=await Promise.all(jobs);
   const all=results.flat().sort((a,b)=>provPriority(a)-provPriority(b));
   if(typeof onChunk==="function"&&all.length)onChunk(all);
@@ -1995,6 +2026,16 @@ function startBackgroundPlayableProbe(se,ep,pushToNative){
   };
 }
 
+let PLAY_SEQ=0,PLAY_CANCEL=0;
+function showPlayLoad(){
+  const el=$("#pload");if(!el)return;
+  const img=$("#plImg"),bg=(D&&D.bg)||"";
+  img.style.backgroundImage=bg?`url('${String(bg).replace(/'/g,"%27")}')`:"none";
+  $("#plTitle").textContent=(D&&D.title)||"";
+  el.classList.add("open");
+}
+function hidePlayLoad(){const el=$("#pload");if(el)el.classList.remove("open")}
+function cancelPlayLoad(){PLAY_CANCEL=PLAY_SEQ;window.__loadingStream=false;hidePlayLoad()}
 async function play(se,ep){
   if(D.unreleased){
     alert(`"${D.title}" has not been released yet (${D.unreleased}).`);
@@ -2010,15 +2051,13 @@ async function play(se,ep){
   $("#sheet").classList.remove("open");V.playbackRate=1;$("#spd").textContent="1×";showUI();
   const NATIVE=!!(window.Android&&Android.playNative);
   const ensurePl=()=>{if(!$("#pl").classList.contains("open")){$("#pl").classList.add("open");history.pushState({p:1},"")}};
-  let toastEl=null;
+  const myPlay=++PLAY_SEQ;
   if(NATIVE){
     if(window.__loadingStream&&Date.now()-(window.__loadingSince||0)<30000)return;
     window.__loadingStream=true;window.__loadingSince=Date.now();
-    toastEl=document.createElement("div");toastEl.textContent="Finding stream on provider…";
-    toastEl.style.cssText="position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#051037;color:#0c7afd;border:1px solid #0e215b;padding:10px 18px;border-radius:999px;z-index:99999;font:600 14px system-ui";
-    document.body.appendChild(toastEl);
+    showPlayLoad();   // full-screen 16:9 poster + white shine line, shown instantly while the stream is found
   }else ensurePl();
-  const done=()=>{window.__loadingStream=false;if(toastEl){toastEl.remove();toastEl=null}};
+  const done=()=>{window.__loadingStream=false;hidePlayLoad()};
   $("#pt").textContent=D.title+(se?` · S${se} E${ep}`:"");
   $("#srcs").innerHTML="";$("#sub").hidden=true;LOG=[];$("#pst").textContent="Loading streams…";
 
@@ -2031,39 +2070,59 @@ async function play(se,ep){
       const r=await requestPlay(cand,true,se,ep);
       if(good(r)){winR=r;winV=cand;break}
     }
-    // 2. If not already verified, race search + stream resolution immediately without waiting for all 70 providers
+    // 2. Not verified yet: race the providers. Default providers go first (staggered by rank); the others are the
+    //    automatic fallback and start as soon as the defaults have no match for this title (or after a short wait).
     if(!winR){
-      if(!winR){
-        let resolvedFirst=null;
-        const firstPromise=new Promise(resolve=>{
-          let pending=0,searchDone=false;
-          const checkDone=()=>{if(searchDone&&pending===0&&!resolvedFirst)resolve(null)};
-          const tryCand=async(cand)=>{
-            pending++;
-            try{
-              let r=await withT(requestPlay(cand,true,se,ep),14000).catch(e=>{PROV_SERR[cand.provider]=String(e&&e.message||e);return null});
-              if(!good(r)&&cand.fallbackSubjectId)r=await withT(requestPlay({provider:cand.provider,subjectId:cand.fallbackSubjectId,detailPath:cand.fallbackDetailPath||cand.detailPath,isTv:cand.isTv},true,se,ep),9000);
-              if(!good(r))r=await withT(requestPlay(cand,false,se,ep),9000);
-              if(good(r)){
-                markPlayableVer(cand,se,ep);
-                if(!resolvedFirst){resolvedFirst={r,v:cand};resolve(resolvedFirst)}
-              }
-            }catch(_){}
-            finally{pending--;checkDone()}
-          };
-          const tried=new Set();
-          (D.vers||[]).forEach(c=>{tried.add(verKey(c));tryCand(c)});
-          resolveProvidersStreaming(D.title,D.year,(newItems)=>{
-            for(const c of sortVersByPriority(newItems)){
-              const k=verKey(c);
-              if(!tried.has(k)){tried.add(k);tryCand(c)}
+      let resolvedFirst=null;
+      const t0=Date.now(),STAGGER=700,OTHERS_AFTER=4500;
+      const firstPromise=new Promise(resolve=>{
+        let pending=0,searchDone=false,lastStart=0;
+        const waiting=[],tried=new Set(),doneProv=new Set();
+        const enabledIds=enabledNativeProviders().map(p=>p.id);
+        const defIds=getDefProvs().filter(id=>enabledIds.includes(id));
+        const isDef=c=>defIds.includes(c.provider);
+        const defSearching=()=>defIds.some(id=>!doneProv.has(id));
+        const finish=()=>{if(searchDone&&pending===0&&!waiting.length&&!resolvedFirst)resolve(null)};
+        const tryCand=async(cand)=>{
+          pending++;
+          try{
+            let r=await withT(requestPlay(cand,true,se,ep),14000).catch(e=>{PROV_SERR[cand.provider]=String(e&&e.message||e);return null});
+            if(!good(r)&&cand.fallbackSubjectId)r=await withT(requestPlay({provider:cand.provider,subjectId:cand.fallbackSubjectId,detailPath:cand.fallbackDetailPath||cand.detailPath,isTv:cand.isTv},true,se,ep),9000);
+            if(!good(r))r=await withT(requestPlay(cand,false,se,ep),9000);
+            if(good(r)){
+              markPlayableVer(cand,se,ep);
+              if(!resolvedFirst){resolvedFirst={r,v:cand};resolve(resolvedFirst)}
             }
-          }).then(()=>{searchDone=true;checkDone()});
-        });
-        const hit=await withT(firstPromise,22000).catch(()=>null);
-        if(hit){winR=hit.r;winV=hit.v}
-      }
+          }catch(_){}
+          finally{pending--;pump()}
+        };
+        const pump=()=>{
+          if(resolvedFirst||PLAY_CANCEL>=myPlay){finish();return}
+          waiting.sort((a,b)=>provPriority(a)-provPriority(b));
+          const now=Date.now();
+          for(let i=0;i<waiting.length;){
+            const c=waiting[i];
+            let ok;
+            if(isDef(c))ok=pending===0||now-lastStart>=STAGGER;
+            else ok=pending<6&&((!defSearching()&&!waiting.some(isDef))||now-t0>=OTHERS_AFTER);
+            if(!ok){i++;continue}
+            waiting.splice(i,1);lastStart=now;tryCand(c);
+            if(isDef(c))break;
+          }
+          finish();
+        };
+        const add=items=>{for(const c of items){const k=verKey(c);if(!tried.has(k)){tried.add(k);waiting.push(c)}}pump()};
+        (D.vers||[]).forEach(c=>doneProv.add(c.provider));
+        add(D.vers||[]);
+        const timer=setInterval(()=>{pump();if(resolvedFirst||(searchDone&&pending===0&&!waiting.length))clearInterval(timer)},150);
+        resolveProvidersStreaming(D.title,D.year,items=>add(sortVersByPriority(items)),id=>{doneProv.add(id);pump()})
+          .then(()=>{searchDone=true;pump()}).catch(()=>{searchDone=true;pump()});
+      });
+      const hit=await withT(firstPromise,24000).catch(()=>null);
+      if(hit){winR=hit.r;winV=hit.v}
     }
+
+    if(PLAY_CANCEL>=myPlay){done();return}
     if(!good(winR)||!winV){
       done();
       D.unavailable=true;
@@ -2176,9 +2235,10 @@ function stopPl(){
   vd.removeAttribute("src");vd.load();cap++;$("#pl").classList.remove("open");
 }
 $("#pc").onclick=()=>history.back();
+$("#plX").onclick=()=>cancelPlayLoad();
 $("#ytc").onclick=()=>history.back();
 $("#back").onclick=()=>history.back();
-onpopstate=()=>{if(DL_SKIP){DL_SKIP=false;return}if($("#dlModal").classList.contains("open")){dlClose(true);return}if($("#pl").classList.contains("open"))stopPl();else $("#det").classList.remove("open")};
+onpopstate=()=>{if(DL_SKIP){DL_SKIP=false;return}if($("#pload")&&$("#pload").classList.contains("open")){cancelPlayLoad();try{history.pushState({d:1},"")}catch(e){}return}if($("#dlModal").classList.contains("open")){dlClose(true);return}if($("#pl").classList.contains("open"))stopPl();else $("#det").classList.remove("open")};
 
 const FS_P={};let FS_ID=0;
 window.__fsize=(id,sz)=>{const cb=FS_P[id];delete FS_P[id];if(cb)cb(sz)};
@@ -2702,10 +2762,13 @@ function dlFetchStreams(ctx,i){
   if(ctx.cache[key])return ctx.cache[key];
   ctx.avail[key]={s:"pending"};
   const pn=DLN.nameOf(v),pid=DLN.idOf(v);
-  const withT=pr=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out")),8000))]);
+  const withT=pr=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out")),30000))]);
   const p=(async()=>{
     try{
       let out=DLN.parse(await withT(requestPlay(v,true,ctx.se,ctx.ep,true)),v);
+      if(!out.streams.some(x=>x.downloadable)){   // the download-mode lookup came back empty: reuse the normal stream list
+        try{const alt0=DLN.parse(await withT(requestPlay(v,true,ctx.se,ctx.ep,false)),v);if(alt0.streams.some(x=>x.downloadable))out=alt0}catch(_){}
+      }
       if(!out.streams.some(x=>x.downloadable)&&v.fallbackSubjectId){
         const alt=DLN.parse(await withT(requestPlay({provider:v.provider,subjectId:v.fallbackSubjectId,detailPath:v.fallbackDetailPath||v.detailPath,isTv:v.isTv},true,ctx.se,ctx.ep,true)),v);
         if(alt.streams.some(x=>x.downloadable))out=alt;

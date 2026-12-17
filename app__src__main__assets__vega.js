@@ -1200,7 +1200,7 @@
   let _installingAll = false;
   let INSTALL = { done: 0, total: 0, failed: 0, finished: false, running: false };
   function installList() {
-    return sortProvidersByPriority(getManifest().filter(p => p && p.value && !p.disabled));
+    return sortProvidersByPriority(getManifest().filter(p => p && p.value));
   }
   function installFingerprint() {
     return installList().map(p => p.value + "@" + (p.version || "")).join("|");
