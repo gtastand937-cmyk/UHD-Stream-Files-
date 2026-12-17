@@ -1715,34 +1715,38 @@ let hls=null,dash=null,SRC=[],cap=0,PB=null,CUR=0;
 
 
 // ---- streaming providers ----
-// No stream providers are installed. TMDB / Cinemeta remain the catalogue layer only.
-// A provider is {id,pname} and is searched and resolved independently through the native bridge.
+// Vega provider modules are loaded from the configured manifest and cached by VegaHub.
+// Keep the app's existing provider/player/download contract while adapting it to Vega.
 const PROVS=[];
-function syncVegaProviders(){
-  if(!window.VegaHub)return;
-  const manifest=VegaHub.getManifest()||[];
-  PROVS.splice(0,PROVS.length,...manifest.map(p=>({id:p.value,pname:p.display_name||p.value})));
-  const off=new Set(manifest.filter(p=>!VegaHub.isEnabled(p.value)).map(p=>p.value));
-  window.PROVIDER_OFF=off;
-  if(typeof renderSources==="function")renderSources();
-}
-window.addEventListener("vega:manifest",syncVegaProviders);
-(async function bootVegaProviders(){
-  if(!window.VegaHub)return;
-  try{
-    await VegaHub.init();
-    syncVegaProviders();
-    // Wait for the latest manifest before refreshing the visible provider list.
-    await VegaHub.refreshManifest(true);
-    syncVegaProviders();
-  }catch(e){console.warn("Vega provider startup:",e)}
-})();
+window.__vegaProvidersReady=(async()=>{
+  if(!window.VegaHub)throw new Error("Vega provider runtime did not load");
+  await VegaHub.init();
+  const manifest=VegaHub.getManifest();
+  PROVS.splice(0,PROVS.length,...manifest.filter(p=>p&&p.value).map(p=>({id:String(p.value),pname:String(p.display_name||p.value),version:String(p.version||""),icon:String(p.icon||""),type:String(p.type||"global")})));
+  window.dispatchEvent(new Event("uhd:providers-ready"));
+  return PROVS;
+})().catch(e=>{console.warn("Vega providers initialization failed",e);window.dispatchEvent(new Event("uhd:providers-ready"));return PROVS;});
 const PROV_ERR={};const PROV_SERR={};
 // limits how many providers search at once so ~50 sources don't flood the network
 const provGate=(()=>{let n=0;const q=[];return fn=>new Promise((ok,no)=>{const run=()=>{n++;fn().then(ok,no).finally(()=>{n--;if(q.length)q.shift()()})};n<8?run():q.push(run)})})();
 const provLabel=k=>(PROVS.find(x=>x.id===k)||{}).pname||String(k);
 const provWhy=()=>{const e=[...Object.entries(PROV_ERR),...Object.entries(PROV_SERR)].filter(([,v])=>v).slice(-3);return e.length?" "+e.map(([k,v])=>provLabel(k)+": "+v).join(" · "):""};
-function provCall(method,...args){
+async function provCall(method,...args){
+  if(method==="providerSearch"||method==="providerStreams"){
+    await window.__vegaProvidersReady;
+    if(!window.VegaHub)throw new Error("Vega runtime unavailable");
+    if(method==="providerSearch"){
+      const [provider,title,year,isTv]=args;
+      const r=await VegaHub.search(String(provider),String(title||""),1);
+      if(!r||!r.ok)return {ok:false,error:r&&r.error||"Provider search failed"};
+      return {ok:true,items:(r.items||[]).map(x=>({id:String(x.vegaLink||x.id||""),detailPath:String(x.vegaLink||x.id||""),name:String(x.name||title||""),year:String(year||""),poster:String(x.poster||""),isTv:Number(isTv)===1,langs:[{id:"",name:"Original"}]})).filter(x=>x.id)};
+    }
+    const [provider,subjectId,isTv,season,episode,detailPath,isDownload]=args;
+    const candidate={subjectId:String(subjectId||""),vegaLink:String(subjectId||""),isTv:Number(isTv)===1,needsMetaLookup:true,lang:String(detailPath||"")};
+    const r=await VegaHub.streams(String(provider),candidate,Number(season)||0,Number(episode)||0,!!Number(isDownload));
+    if(!r||!r.ok)return {ok:false,error:r&&r.error||"Provider returned no playable streams"};
+    return {ok:true,streams:(r.streams||[]).map(x=>({url:x.url,format:x.format,resolutions:x.resolutions,name:x.name,headers:x.headers||{},langs:x.langs||"",size:x.size||""})),subs:r.subs||[]};
+  }
   return new Promise((ok,no)=>{
     if(!(window.Android&&typeof Android[method]==="function"))return no(new Error("provider bridge unavailable (Android app only)"));
     const id=++NID;
@@ -1791,15 +1795,19 @@ async function resolveProvidersStreaming(title,year,onChunk){
   const jobs=enabledNativeProviders().map(p=>provGate(async()=>{
     try{
       let rows,items;
-      const r=await VegaHub.search(p.id,String(title||""),1);
+      {
+      const r=await provCall("providerSearch",p.id,String(title||""),String(year||""),isTv);
       if(!r||!r.ok)throw new Error(r&&r.error||"provider search failed");
       rows=Array.isArray(r.items)?r.items:[];
       items=rows.map(x=>({
-        provider:p.id,subjectId:String(x.id||x.vegaLink||""),vegaLink:String(x.vegaLink||x.id||""),
-        pname:p.pname,lang:"",langName:"Original",
-        providerTitle:String(x.name||title||""),providerYear:String(x.year||year||""),
-        isTv:!!x.isTv,needsMetaLookup:true
+        provider:p.id,subjectId:String(x.id||""),detailPath:String(x.detailPath||""),
+        pname:p.pname,lang:(x.langs&&x.langs[0]&&x.langs[0].id)||"",
+        langName:(x.langs&&x.langs[0]&&x.langs[0].name)||"Original",
+        providerTitle:String(x.name||title||""),providerYear:String(x.year||""),
+        fallbackSubjectId:String(x.fallbackSubjectId||""),fallbackDetailPath:String(x.fallbackDetailPath||""),
+        isTv:!!x.isTv
       })).filter(x=>x.subjectId);
+      }
       PROV_ERR[p.id]=items.length?"":(rows.length?"results found but none had a usable id":"no match for \""+String(title||"")+"\" ("+(year||"?")+")");
       if(items.length&&typeof onChunk==="function")onChunk(items);
       return items;
@@ -1823,7 +1831,8 @@ async function requestPlay(v,withEpisode,se,ep,isDl){
   const key=streamCacheKey(v,se,ep,isDl);
   if(window.__providerStreamCache&&window.__providerStreamCache[key])return window.__providerStreamCache[key];
   let r;
-  r=await VegaHub.streams(String(v.provider),v,Number(se)||0,Number(ep)||0,!!isDl);
+  r=await provCall("providerStreams",String(v.provider),String(v.subjectId),v.isTv?1:0,
+    Number(se)||0,Number(ep)||0,String(v.lang||v.detailPath||""),isDl?1:0);
   if(!r||!r.ok){PROV_SERR[v.provider]=String(r&&r.error||"No streams returned").slice(0,300);return {code:1,data:{hasResource:false,streams:[],error:r&&r.error||"No streams returned"}}}
   PROV_SERR[v.provider]="";
   const streams=Array.isArray(r.streams)?r.streams:[];
@@ -2953,7 +2962,17 @@ async function getCaps(x){
 }
 
 // ---- one-time cleanup of stored data from providers that no longer exist ----
-// Vega provider storage is persistent; do not clear its manifest or IndexedDB module cache.
+(function(){
+  try{
+    if(localStorage.getItem("legacy_providers_cleaned_v2"))return;
+    const c=JSON.parse(localStorage.getItem("cfg2")||"null");
+    if(c&&typeof c==="object"){delete c.base;delete c.proxy;localStorage.setItem("cfg2",JSON.stringify(c))}
+    ["provOff1","addons1","prov_castle","prov_mobile","prov_web","prov_showbox","prov_4k","sb_cookie"].forEach(k=>localStorage.removeItem(k));
+    Object.keys(localStorage).filter(k=>/^vega/i.test(k)).forEach(k=>localStorage.removeItem(k));
+    localStorage.setItem("legacy_providers_cleaned_v2","1");
+  }catch(e){}
+  try{if(window.indexedDB)indexedDB.deleteDatabase("vega_modules_v1")}catch(e){}
+})();
 </script>
 <script src="tv.js"></script>
 </body>
