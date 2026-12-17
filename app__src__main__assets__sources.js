@@ -1,4 +1,4 @@
-// Provider on/off switches and M3U Live TV.
+// Provider on/off switches, install status and M3U Live TV.
 // Loaded after the main script in index.html and uses its helpers ($, esc, D, provCall, play state).
 
 function loadJson(key,fallback){try{const v=JSON.parse(localStorage.getItem(key));return v==null?fallback:v}catch(e){return fallback}}
@@ -10,22 +10,27 @@ window.PROVIDER_OFF=OFF;
 // ---- settings ----
 const swRow=(attr,id,name,note,on,extra)=>`<div class="set-row"><div class="set-row-text"><b>${esc(name)}</b>${note?`<small>${esc(note)}</small>`:""}</div>${extra||""}<button class="set-switch${on?" on":""}" ${attr}="${esc(id)}" role="switch" aria-checked="${!!on}" aria-label="${esc(name)}"></button></div>`;
 
+function renderProvStat(){
+  const el=$("#provStat");if(!el)return;
+  const st=(window.VegaHub&&VegaHub.installState&&VegaHub.installState())||{};
+  const n=PROVS.length;
+  let head,sub;
+  if(st.running&&st.total){head="Installing providers…";sub=Math.min(st.done,st.total)+" / "+st.total+" modules cached"}
+  else if(st.finished&&!st.failed){head=n+" providers installed";sub="Cached on this device — playback starts instantly"}
+  else if(st.finished&&st.failed){head=n+" providers (some modules missing)";sub="Reconnect and reopen the app to finish installing"}
+  else{head=n+" providers";sub="Preparing…"}
+  el.innerHTML='<div class="set-row-text"><b>'+esc(head)+'</b><small>'+esc(sub)+'</small></div>';
+}
 function renderSources(){
   const list=$("#provList");if(!list)return;
-  list.innerHTML=PROVS.length?PROVS.map(p=>swRow("data-prov",p.id,p.pname,"Streaming provider",!OFF.has(p.id))).join(""):'<div class="set-row"><div class="set-row-text"><b>No streaming providers installed</b><small>TMDB and Cinemeta provide the catalogue only</small></div></div>';
+  renderProvStat();
+  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,(p.vtype?p.vtype+" · ":"")+"stream + download",!OFF.has(p.id))).join("");
 }
-window.addEventListener("uhd:providers-ready",()=>{
-  // Restore the user's app-level switches into VegaHub and redraw the live manifest list.
-  if(window.VegaHub&&typeof VegaHub.setEnabled==="function")PROVS.forEach(p=>VegaHub.setEnabled(p.id,!OFF.has(p.id)));
-  renderSources();
-});
-renderSources();
+window.addEventListener("vega:install",renderProvStat);
 const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
   const k=e.target.dataset.prov;if(!k)return;
   OFF.has(k)?OFF.delete(k):OFF.add(k);
-  saveJson("provOff1",[...OFF]);window.PROVIDER_OFF=OFF;
-  if(window.VegaHub&&typeof VegaHub.setEnabled==="function")VegaHub.setEnabled(k,!OFF.has(k));
-  renderSources();
+  saveJson("provOff1",[...OFF]);window.PROVIDER_OFF=OFF;renderSources();
   // Refresh the catalogue immediately so enabled/disabled providers take effect
   // without requiring an app restart.
   if(typeof reset==="function")reset();

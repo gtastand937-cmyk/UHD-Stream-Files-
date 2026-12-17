@@ -5,8 +5,9 @@ A App With Player, Stream Providers And Catalogue Providers To Stream Movies For
 ## Catalogue and providers
 
 - **TMDB / Cinemeta is the catalogue layer** (home shelves, search, details, seasons, cast, trailers).
-- **No streaming providers are installed.** The Vega manifest runtime, Castle TV, MovieBox Web and all other earlier providers were removed. The native provider bridge (`ProviderHub`) and the player, quality dialog, downloads and Live TV (M3U) are unchanged, so new providers can be added later.
+- **Streaming providers come from our manifest:** `https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/manifest.json`. On first launch every working provider is downloaded once and cached in IndexedDB (progress shows in Settings > Providers). Each provider has its own on/off switch.
+- Playback races all enabled providers and starts with the first working stream. The in-player provider list only shows providers that resolved a playable stream, and quality, audio/dub and subtitles are switched within the selected provider. Downloads use the same providers.
 
 ## Build and runtime verification
 
-Build with the included GitHub Actions workflow or Android Studio, then test catalogue browsing, search, details and Live TV on a device.
+Build with the included GitHub Actions workflow or Android Studio, then test catalogue browsing, search, details, playback, downloads and Live TV on a device.

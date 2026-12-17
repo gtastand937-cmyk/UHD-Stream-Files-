@@ -22,3 +22,4 @@ app__src__main__res__values__themes.xml	app/src/main/res/values/themes.xml
 app__src__main__res__mipmap-xxxhdpi__ic_launcher.png	app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 app__src__main__res__drawable-nodpi__ic_launcher_fg.png	app/src/main/res/drawable-nodpi/ic_launcher_fg.png
 app__src__main__res__mipmap-anydpi-v26__ic_launcher.xml	app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+app__src__main__assets__vega.js	app/src/main/assets/vega.js

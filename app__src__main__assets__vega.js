@@ -5,7 +5,8 @@
 
   const MANIFEST_URL = "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/manifest.json";
   const DIST_BASE = "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/dist/";
-  const URLS_JSON = "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/urls.json";
+  const URLS_JSON = "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/urls.json"; // upstream: freshest site domains
+  const URLS_OWN = "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/urls.json";
   const URLS_FALLBACK = "https://himanshu8443.github.io/providers/modflix.json";
   const DEFAULT_ENABLED_FALLBACK = ["vega", "autoEmbed", "hdhub4u", "4khdhub", "mod"];
   const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -826,7 +827,7 @@
     }
     if (URL_PROMISE && !force) return URL_PROMISE;
     URL_PROMISE = (async () => {
-      for (const u of [URLS_JSON, URLS_FALLBACK]) {
+      for (const u of [URLS_JSON, URLS_OWN, URLS_FALLBACK]) {
         try {
           const r = await axios.get(u, { timeout: 10000 });
           if (r && r.data && typeof r.data === "object") {
@@ -1039,7 +1040,7 @@
   }
 
   // ---- Persistent IndexedDB cache for installed provider modules ----
-  const IDB_NAME = "vega_mod_cache_gtastand_v1";
+  const IDB_NAME = "vega_mod_cache_v1";
   const IDB_STORE = "mods";
   let _idbPromise = null;
   function getModDb() {
@@ -1085,15 +1086,26 @@
       });
     } catch (_) {}
   }
+  function modCacheKey(relPath) {
+    // cache key carries the provider version so a manifest update refreshes the stored code
+    let ver = "";
+    try {
+      const val = decodeURIComponent(String(relPath).split("/")[0]);
+      const p = getProvider(val);
+      ver = p && p.version ? "@" + p.version : "";
+    } catch (_) {}
+    return relPath + ver;
+  }
   async function fetchAndCacheModuleCode(relPath) {
-    const cached = await idbGetModule(relPath);
+    const ckey = modCacheKey(relPath);
+    const cached = await idbGetModule(ckey);
     if (cached) return cached;
     const url = DIST_BASE + relPath;
     const res = await vegaHttp("GET", url, commonHeaders, "", true, 12000);
     if (res.status < 200 || res.status >= 300 || !res.text) {
       throw new Error(`Module ${relPath} unavailable (HTTP ${res.status})`);
     }
-    await idbPutModule(relPath, res.text);
+    idbPutModule(ckey, res.text).catch(() => {});
     return res.text;
   }
 
@@ -1163,8 +1175,8 @@
   }
 
   // ---- Manifest & settings state ----
-  const BUNDLED_MANIFEST = [{"display_name": "VMovies", "value": "vega", "version": "2.52", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/vega.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "MultiStream", "value": "autoEmbed", "version": "3.12", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/autoEmbed.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "CNCVerse", "value": "cncverse", "version": "1.7", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/cncverse.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "MoviesDrive", "value": "drive", "version": "2.30", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/drive.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "MultiMovies", "value": "multi", "version": "1.5", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/multi.png", "type": "global", "disabled": true}, {"display_name": "4khdHub", "value": "4khdhub", "version": "2.21", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/4khdhub.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "Cinewood", "value": "1cinevood", "version": "1.38", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/1cinevood.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "World4uFree", "value": "world4u", "version": "1.8", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/world4u.png", "type": "global", "disabled": true}, {"display_name": "KatMoviesHd", "value": "katmovies", "version": "1.39", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/katmovies.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "MoviesMod", "value": "mod", "version": "2.14", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/mod.png", "type": "global", "disabled": false}, {"display_name": "UHDMovies", "value": "uhd", "version": "2.2", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/uhd.webp", "type": "global", "disabled": false}, {"display_name": "ProtonMovies", "value": "protonMovies", "version": "1.7", "icon": "", "type": "global", "disabled": true}, {"display_name": "CinemaLuxe", "value": "cinemaLuxe", "version": "1.21", "icon": "", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "FilmyFly", "value": "filmyfly", "version": "1.10", "icon": "", "type": "global", "disabled": true}, {"display_name": "MovieBox App", "value": "movieBox", "version": "2.5", "icon": "", "type": "global", "disabled": true}, {"display_name": "MovieBox Web", "value": "movieBoxWeb", "version": "2.15", "hasSettings": true, "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/movieBoxWeb.png", "type": "global", "disabled": false}, {"display_name": "GokuHD", "value": "gokuHD", "version": "1.7", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/gokuHD.png", "type": "global", "disabled": false}, {"display_name": "DramaCool", "value": "dramacool", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/dramacool.png", "type": "global", "disabled": false}, {"display_name": "MKVDrama", "value": "mkvDrama", "version": "1.74", "icon": "", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "EonMovies", "value": "eonMovies", "version": "1.18", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/eonMovies.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "Movies4U", "value": "movies4u", "version": "1.32", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/movies4u.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "KmMovies", "value": "kmMovies", "version": "2.35", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/kmMovies.png", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "Zeefliz", "value": "zeefliz", "version": "1.41", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/zeefliz.jpg", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "KatMovieFix", "value": "katMovieFix", "version": "1.18", "icon": "", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "Ringz", "value": "ringz", "version": "1.2", "icon": "", "type": "global", "disabled": true}, {"display_name": "NetflixMirror", "value": "netflixMirror", "version": "2.13", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/netflixMirror.webp", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "PrimeMirror", "value": "primeMirror", "version": "2.12", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/primeMirror.webp", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "DisneyMirror", "value": "disneyMirror", "version": "2.4", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/disneyMirror.webp", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "HdHub4u", "value": "hdhub4u", "version": "2.30", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/hdhub4u.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "Ogomovies", "value": "ogomovies", "version": "1.1", "icon": "", "type": "india", "disabled": true}, {"display_name": "A.111477", "value": "a111477", "version": "1.8", "icon": "", "type": "english", "disabled": true}, {"display_name": "VadaPav", "value": "vadapav", "version": "1.1", "icon": "", "type": "global", "disabled": true}, {"display_name": "MoviesApi", "value": "moviesApi", "version": "1.1", "icon": "", "type": "english", "disabled": true}, {"display_name": "MoviezWap", "value": "moviezwap", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/moviezwap.png", "type": "india", "disabled": false}, {"display_name": "ShowBox", "value": "showbox", "version": "1.8", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/showbox.png", "type": "english", "hasSettings": true, "disabled": false}, {"display_name": "RidoMovies", "value": "ridoMovies", "version": "1.4", "icon": "", "type": "english", "disabled": true}, {"display_name": "FlixHQ", "value": "flixhq", "version": "1.1", "icon": "", "type": "english", "disabled": true}, {"display_name": "Primewire", "value": "primewire", "version": "1.4", "icon": "", "type": "english", "disabled": true}, {"display_name": "HiAnime", "value": "hiAnime", "version": "1.2", "icon": "", "type": "english", "disabled": true}, {"display_name": "Animetsu", "value": "animetsu", "version": "1.10", "icon": "", "type": "english", "disabled": true}, {"display_name": "TokyoInsider", "value": "tokyoInsider", "version": "1.1", "icon": "", "type": "english", "disabled": true}, {"display_name": "KissKh", "value": "kissKh", "version": "1.5", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/kissKh.png", "type": "english", "disabled": false}, {"display_name": "Dooflix", "value": "dooflix", "version": "1.5", "icon": "", "type": "india", "disabled": true}, {"display_name": "RogMovies", "value": "luxMovies", "version": "2.37", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/luxMovies.png", "type": "india", "disabled": false, "hasSettings": true}, {"display_name": "TopMovies", "value": "topmovies", "version": "1.18", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/topmovies.png", "type": "india", "disabled": false, "hasSettings": true}, {"display_name": "GuardaHD", "value": "guardahd", "version": "2.0", "icon": "", "type": "italy", "disabled": true}, {"display_name": "SkyMovieHD", "value": "skyMovieHD", "version": "1.18", "icon": "", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "Joya9tv", "value": "Joya9tv", "version": "1.20", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/Joya9tv.png", "type": "india", "disabled": true, "hasSettings": true}, {"display_name": "AnimeStream", "value": "uniquestream", "version": "1.2", "icon": "", "type": "english", "disabled": true}, {"display_name": "Torrentio", "value": "torrentio", "version": "1.21", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/torrentio.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "CineFreak", "value": "cinefreak", "version": "1.99", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/cinefreak.png", "type": "global", "hasSettings": true, "disabled": true}, {"icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/anikoto.png", "display_name": "Anikoto", "value": "anikoto", "version": "2.3", "type": "anime", "disabled": false}, {"icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/kickAssAnime.png", "display_name": "KickAssAnime", "value": "kickAssAnime", "version": "1.6", "type": "anime", "disabled": false}, {"display_name": "AnimeSub+", "value": "animesub", "version": "1.8", "icon": "https://animesub.duckdns.org/assets/logo.png", "type": "anime", "disabled": false, "hasSettings": true}, {"display_name": "Everything", "value": "everything", "version": "1.6", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/everything.png", "type": "global", "disabled": true}, {"display_name": "Castle TV", "value": "castle", "version": "1.2", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/castle.png", "type": "global", "disabled": false}, {"display_name": "AnimeSalt", "value": "animesalt", "version": "1.2", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/animesalt.png", "type": "anime", "disabled": false, "hasSettings": true}, {"display_name": "AnimeWorld", "value": "animeworld", "version": "1.0", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/animeworld.png", "type": "anime", "disabled": false, "hasSettings": true}, {"display_name": "MovieLinkBD", "value": "movielinkdb", "version": "1.02", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/movielinkdb.png", "type": "india", "disabled": false}, {"display_name": "MX Player", "value": "mxplayer", "version": "1.3", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/mxplayer.png", "type": "india", "disabled": false}, {"display_name": "YouTube", "value": "youtube", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/youtube.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "Kartoons", "value": "kartoons", "version": "1.10", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/kartoons.png", "type": "anime", "disabled": false, "hasSettings": true}, {"display_name": "1Flex", "value": "1flex", "version": "1.1.1", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/1flex.png", "type": "global", "disabled": false}, {"display_name": "Internet Archive", "value": "internetArchive", "version": "1.2", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/internetArchive.png", "type": "global", "disabled": false, "hasSettings": true, "moduleVersionHeader": true}, {"display_name": "Rareanimes", "value": "rareanimes", "version": "1.0", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/rareanimes.png", "type": "india", "disabled": false, "moduleVersionHeader": true}, {"display_name": "DurbinLive", "value": "durbinLive", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/durbinLive-square.jpg", "type": "global", "disabled": true, "moduleVersionHeader": true}, {"display_name": "LiveTG TV", "value": "liveTgTv", "version": "1.6", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/liveTgTv.jpg", "type": "global", "disabled": false, "moduleVersionHeader": true}, {"display_name": "AniDream", "value": "aniDream", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/aniDream.png", "type": "anime", "disabled": false, "moduleVersionHeader": true}, {"display_name": "ExtraFlix", "value": "extraflix", "version": "1.0", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/extraflix.png", "type": "global", "disabled": false, "moduleVersionHeader": true}, {"display_name": "Kartoons2", "value": "kartoons2", "version": "1.01", "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/kartoons.png", "type": "anime", "disabled": false}];
-  let MANIFEST = lsGet("vegaManifest_gtastand1", null);
+  const BUNDLED_MANIFEST = [{"display_name": "VMovies", "value": "vega", "version": "2.52", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/vega.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "MultiStream", "value": "autoEmbed", "version": "3.12", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/autoEmbed.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "CNCVerse", "value": "cncverse", "version": "1.9", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/cncverse.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "MoviesDrive", "value": "drive", "version": "2.30", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/drive.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "MultiMovies", "value": "multi", "version": "1.5", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/multi.png", "type": "global", "disabled": true}, {"display_name": "4khdHub", "value": "4khdhub", "version": "2.21", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/4khdhub.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "Cinewood", "value": "1cinevood", "version": "1.38", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/1cinevood.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "World4uFree", "value": "world4u", "version": "1.8", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/world4u.png", "type": "global", "disabled": true}, {"display_name": "KatMoviesHd", "value": "katmovies", "version": "1.40", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/katmovies.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "MoviesMod", "value": "mod", "version": "2.14", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/mod.png", "type": "global", "disabled": false}, {"display_name": "UHDMovies", "value": "uhd", "version": "2.2", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/uhd.webp", "type": "global", "disabled": false}, {"display_name": "ProtonMovies", "value": "protonMovies", "version": "1.7", "icon": "", "type": "global", "disabled": true}, {"display_name": "CinemaLuxe", "value": "cinemaLuxe", "version": "1.21", "icon": "", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "FilmyFly", "value": "filmyfly", "version": "1.10", "icon": "", "type": "global", "disabled": true}, {"display_name": "MovieBox App", "value": "movieBox", "version": "2.5", "icon": "", "type": "global", "disabled": true}, {"display_name": "MovieBox Web", "value": "movieBoxWeb", "version": "2.15", "hasSettings": true, "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/movieBoxWeb.png", "type": "global", "disabled": false}, {"display_name": "GokuHD", "value": "gokuHD", "version": "1.7", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/gokuHD.png", "type": "global", "disabled": false}, {"display_name": "DramaCool", "value": "dramacool", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/dramacool.png", "type": "global", "disabled": false}, {"display_name": "MKVDrama", "value": "mkvDrama", "version": "1.74", "icon": "", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "EonMovies", "value": "eonMovies", "version": "1.18", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/eonMovies.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "Movies4U", "value": "movies4u", "version": "1.33", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/movies4u.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "KmMovies", "value": "kmMovies", "version": "2.35", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/kmMovies.png", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "Zeefliz", "value": "zeefliz", "version": "1.41", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/zeefliz.jpg", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "KatMovieFix", "value": "katMovieFix", "version": "1.18", "icon": "", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "Ringz", "value": "ringz", "version": "1.2", "icon": "", "type": "global", "disabled": true}, {"display_name": "NetflixMirror", "value": "netflixMirror", "version": "2.13", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/netflixMirror.webp", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "PrimeMirror", "value": "primeMirror", "version": "2.12", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/primeMirror.webp", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "DisneyMirror", "value": "disneyMirror", "version": "2.4", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/disneyMirror.webp", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "HdHub4u", "value": "hdhub4u", "version": "2.30", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/hdhub4u.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "Ogomovies", "value": "ogomovies", "version": "1.1", "icon": "", "type": "india", "disabled": true}, {"display_name": "A.111477", "value": "a111477", "version": "1.8", "icon": "", "type": "english", "disabled": true}, {"display_name": "VadaPav", "value": "vadapav", "version": "1.1", "icon": "", "type": "global", "disabled": true}, {"display_name": "MoviesApi", "value": "moviesApi", "version": "1.1", "icon": "", "type": "english", "disabled": true}, {"display_name": "MoviezWap", "value": "moviezwap", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/moviezwap.png", "type": "india", "disabled": false}, {"display_name": "ShowBox", "value": "showbox", "version": "1.8", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/showbox.png", "type": "english", "hasSettings": true, "disabled": false}, {"display_name": "RidoMovies", "value": "ridoMovies", "version": "1.4", "icon": "", "type": "english", "disabled": true}, {"display_name": "FlixHQ", "value": "flixhq", "version": "1.1", "icon": "", "type": "english", "disabled": true}, {"display_name": "Primewire", "value": "primewire", "version": "1.4", "icon": "", "type": "english", "disabled": true}, {"display_name": "HiAnime", "value": "hiAnime", "version": "1.2", "icon": "", "type": "english", "disabled": true}, {"display_name": "Animetsu", "value": "animetsu", "version": "1.10", "icon": "", "type": "english", "disabled": true}, {"display_name": "TokyoInsider", "value": "tokyoInsider", "version": "1.1", "icon": "", "type": "english", "disabled": true}, {"display_name": "KissKh", "value": "kissKh", "version": "1.5", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/kissKh.png", "type": "english", "disabled": false}, {"display_name": "Dooflix", "value": "dooflix", "version": "1.5", "icon": "", "type": "india", "disabled": true}, {"display_name": "RogMovies", "value": "luxMovies", "version": "2.37", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/luxMovies.png", "type": "india", "disabled": false, "hasSettings": true}, {"display_name": "TopMovies", "value": "topmovies", "version": "1.18", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/topmovies.png", "type": "india", "disabled": false, "hasSettings": true}, {"display_name": "GuardaHD", "value": "guardahd", "version": "2.0", "icon": "", "type": "italy", "disabled": true}, {"display_name": "SkyMovieHD", "value": "skyMovieHD", "version": "1.18", "icon": "", "type": "global", "disabled": true, "hasSettings": true}, {"display_name": "Joya9tv", "value": "Joya9tv", "version": "1.20", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/Joya9tv.png", "type": "india", "disabled": true, "hasSettings": true}, {"display_name": "AnimeStream", "value": "uniquestream", "version": "1.2", "icon": "", "type": "english", "disabled": true}, {"display_name": "Torrentio", "value": "torrentio", "version": "1.21", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/torrentio.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "CineFreak", "value": "cinefreak", "version": "1.99", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/cinefreak.png", "type": "global", "hasSettings": true, "disabled": true}, {"icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/anikoto.png", "display_name": "Anikoto", "value": "anikoto", "version": "2.3", "type": "anime", "disabled": false}, {"icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/kickAssAnime.png", "display_name": "KickAssAnime", "value": "kickAssAnime", "version": "1.6", "type": "anime", "disabled": false}, {"display_name": "AnimeSub+", "value": "animesub", "version": "1.8", "icon": "https://animesub.duckdns.org/assets/logo.png", "type": "anime", "disabled": false, "hasSettings": true}, {"display_name": "Everything", "value": "everything", "version": "1.6", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/everything.png", "type": "global", "disabled": true}, {"display_name": "Castle TV", "value": "castle", "version": "1.2", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/castle.png", "type": "global", "disabled": false}, {"display_name": "AnimeSalt", "value": "animesalt", "version": "1.3", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/animesalt.png", "type": "anime", "disabled": false, "hasSettings": true}, {"display_name": "AnimeWorld", "value": "animeworld", "version": "1.0", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/animeworld.png", "type": "anime", "disabled": false, "hasSettings": true}, {"display_name": "MovieLinkBD", "value": "movielinkdb", "version": "1.02", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/movielinkdb.png", "type": "india", "disabled": false}, {"display_name": "MX Player", "value": "mxplayer", "version": "1.3", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/mxplayer.png", "type": "india", "disabled": false}, {"display_name": "YouTube", "value": "youtube", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/youtube.png", "type": "global", "disabled": false, "hasSettings": true}, {"display_name": "Kartoons", "value": "kartoons", "version": "1.11", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/kartoons.png", "type": "anime", "disabled": false, "hasSettings": true}, {"display_name": "1Flex", "value": "1flex", "version": "1.1.1", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/1flex.png", "type": "global", "disabled": false}, {"display_name": "Internet Archive", "value": "internetArchive", "version": "1.2", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/internetArchive.png", "type": "global", "disabled": false, "hasSettings": true, "moduleVersionHeader": true}, {"display_name": "Rareanimes", "value": "rareanimes", "version": "1.1", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/rareanimes.png", "type": "india", "disabled": false, "moduleVersionHeader": true}, {"display_name": "DurbinLive", "value": "durbinLive", "version": "1.4", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/durbinLive-square.jpg", "type": "global", "disabled": true, "moduleVersionHeader": true}, {"display_name": "LiveTG TV", "value": "liveTgTv", "version": "1.6", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/liveTgTv.jpg", "type": "global", "disabled": true, "moduleVersionHeader": true}, {"display_name": "AniDream", "value": "aniDream", "version": "1.5", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/aniDream.png", "type": "anime", "disabled": false, "moduleVersionHeader": true}, {"display_name": "ExtraFlix", "value": "extraflix", "version": "1.0", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/extraflix.png", "type": "global", "disabled": false, "moduleVersionHeader": true}, {"display_name": "Kartoons2", "value": "kartoons2", "version": "1.01", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/kartoons.png", "type": "anime", "disabled": false}, {"display_name": "Live TV", "value": "liveTv", "version": "1.1", "icon": "https://cdn.jsdelivr.net/gh/gtastand937-cmyk/vega-providers@main/assets/liveTv.png", "type": "global", "disabled": false, "moduleVersionHeader": true}];
+  let MANIFEST = lsGet("vegaManifest1", null);
   if (!Array.isArray(MANIFEST) || !MANIFEST.length) {
     MANIFEST = BUNDLED_MANIFEST.slice();
   }
@@ -1181,58 +1193,75 @@
     ? BUNDLED_MANIFEST.map(p => p.value)
     : DEFAULT_ENABLED_FALLBACK;
 
-  // Enabled state is initialized only after the live manifest has been loaded.
-  // This prevents an old bundled manifest from hiding providers added upstream.
-  let ENABLED = new Set(lsGet("vegaEnabled_gtastand1", DEFAULT_ENABLED));
+  let ENABLED = new Set(lsGet("vegaEnabled2", DEFAULT_ENABLED));
 
+  // ---- first-open install: every working provider's modules are downloaded once and kept in IndexedDB ----
+  const INSTALL_MODS = ["posts", "meta", "episodes", "stream"];
   let _installingAll = false;
+  let INSTALL = { done: 0, total: 0, failed: 0, finished: false, running: false };
+  function installList() {
+    return sortProvidersByPriority(getManifest().filter(p => p && p.value && !p.disabled));
+  }
+  function installFingerprint() {
+    return installList().map(p => p.value + "@" + (p.version || "")).join("|");
+  }
+  function emitInstall() {
+    try { global.dispatchEvent(new CustomEvent("vega:install", { detail: Object.assign({}, INSTALL) })); } catch (_) {}
+  }
   async function installAllProviders(force) {
     if (_installingAll) return;
-    if (!force && lsGet("vegaAllProviderModsCached_gtastand1", false)) return;
+    const list = installList();
+    const fp = installFingerprint();
+    const saved = lsGet("vegaInstall2", null);
+    if (!force && saved && saved.fp === fp && saved.ok) {
+      INSTALL = { done: list.length * INSTALL_MODS.length, total: list.length * INSTALL_MODS.length, failed: 0, finished: true, running: false };
+      emitInstall();
+      return;
+    }
     _installingAll = true;
     try {
-      const list = sortProvidersByPriority(getManifest().filter(p => p && p.value));
       const tasks = [];
       for (const p of list) {
         const enc = encodeURIComponent(p.value);
-        for (const m of ["posts", "meta", "episodes", "stream"]) {
-          tasks.push(`${enc}/${m}.js`);
-        }
+        for (const m of INSTALL_MODS) tasks.push(`${enc}/${m}.js`);
       }
-      let idx = 0, failures = 0;
+      INSTALL = { done: 0, total: tasks.length, failed: 0, finished: false, running: true };
+      emitInstall();
+      let idx = 0;
       const worker = async () => {
         while (idx < tasks.length) {
           const rel = tasks[idx++];
-          try { await fetchAndCacheModuleCode(rel); } catch (_) { failures++; }
+          try {
+            await fetchAndCacheModuleCode(rel);
+          } catch (e) {
+            // a provider that simply has no such module (HTTP 404) is not a failure
+            if (!/HTTP 404/.test(String(e && e.message || e))) INSTALL.failed++;
+          }
+          INSTALL.done++;
+          if (INSTALL.done % 4 === 0 || INSTALL.done === INSTALL.total) emitInstall();
         }
       };
-      await Promise.all(Array.from({ length: 10 }, () => worker()));
-      // Keep retrying on the next launch if any module failed to download.
-      lsSet("vegaAllProviderModsCached_gtastand1", failures === 0);
-      return { total: tasks.length, failures };
+      await Promise.all(Array.from({ length: 8 }, () => worker()));
+      INSTALL.running = false;
+      INSTALL.finished = true;
+      // only mark as installed when nothing failed; otherwise the next launch retries the missing modules
+      lsSet("vegaInstall2", { fp, ok: INSTALL.failed === 0, ts: Date.now() });
+      emitInstall();
     } finally {
       _installingAll = false;
+      INSTALL.running = false;
     }
   }
+  function installState() { return Object.assign({}, INSTALL); }
 
   async function init() {
-    if (!Array.isArray(MANIFEST) || !MANIFEST.length) MANIFEST = BUNDLED_MANIFEST.slice();
-    // Resolve the requested repository first, then initialize every provider from that manifest.
-    await refreshManifest(true);
-    const installKey = "vegaAllProvidersInstalled_gtastand1";
-    const enabledKey = "vegaEnabled_gtastand1";
-    if (!lsGet(installKey, false)) {
-      const allValues = getManifest().map(p => p && p.value).filter(Boolean);
-      ENABLED = new Set(allValues);
-      lsSet(enabledKey, allValues);
-      lsSet(installKey, true);
-    } else {
-      ENABLED = new Set(lsGet(enabledKey, getManifest().map(p => p.value)));
+    if (!Array.isArray(MANIFEST) || !MANIFEST.length) {
+      MANIFEST = BUNDLED_MANIFEST.slice();
     }
-    // Download/cache all provider entry modules in IndexedDB on first launch.
-    // Run in the background so the first title can still start resolving immediately.
-    global.__vegaInstallPromise = installAllProviders(false);
     loadBaseUrls(false).catch(() => {});
+    // use the bundled/cached manifest right away, then refresh it from our repo and install every provider
+    try { await Promise.race([refreshManifest(true), new Promise(r => setTimeout(r, 6000))]); } catch (_) {}
+    installAllProviders(false).catch(() => {});
     return MANIFEST;
   }
 
@@ -1241,7 +1270,7 @@
       const res = await axios.get(MANIFEST_URL, { timeout: 12000 });
       if (Array.isArray(res.data) && res.data.length) {
         MANIFEST = res.data;
-        lsSet("vegaManifest_gtastand1", MANIFEST);
+        lsSet("vegaManifest1", MANIFEST);
         try { global.dispatchEvent(new CustomEvent("vega:manifest")); } catch (_) {}
         return MANIFEST;
       }
@@ -1266,12 +1295,12 @@
   function setEnabled(value, on) {
     if (on) ENABLED.add(value);
     else ENABLED.delete(value);
-    lsSet("vegaEnabled_gtastand1", [...ENABLED]);
+    lsSet("vegaEnabled2", [...ENABLED]);
   }
 
   function resetDefaults() {
     ENABLED = new Set(DEFAULT_ENABLED);
-    lsSet("vegaEnabled_gtastand1", [...ENABLED]);
+    lsSet("vegaEnabled2", [...ENABLED]);
   }
 
   function getEnabledProviders() {
@@ -1562,13 +1591,14 @@
     MANIFEST_URL,
     init,
     refreshManifest,
+    installAllProviders,
+    installState,
     getManifest,
     getProvider,
     isEnabled,
     setEnabled,
     resetDefaults,
     getEnabledProviders,
-    installAllProviders,
     getBaseUrl,
     catalogue,
     search,

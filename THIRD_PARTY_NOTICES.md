@@ -1,3 +1,3 @@
 # Third-party notices
 
-No third-party provider code is currently included in this project. The AnyFilm-derived Castle TV provider and the MovieBox Web adapter were removed.
+Provider modules are loaded at runtime from our own copy of the Vega providers repository (gtastand937-cmyk/vega-providers, a copy of Zenda-Cross/vega-providers). They are not bundled in this app.
