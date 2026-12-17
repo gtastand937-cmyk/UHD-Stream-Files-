@@ -304,7 +304,9 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun playNative(json: String) {
             runOnUiThread {
-                playerLauncher.launch(Intent(this@MainActivity, PlayerActivity::class.java).putExtra("data", json))
+                if (org.json.JSONObject(json).optBoolean("embed"))
+                    startActivity(Intent(this@MainActivity, EmbedActivity::class.java).putExtra("data", json))
+                else playerLauncher.launch(Intent(this@MainActivity, PlayerActivity::class.java).putExtra("data", json))
             }
         }
 

@@ -63,100 +63,62 @@ const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
   if(typeof reset==="function")reset();
 };
 // ---- Live TV ----
-let LISTS=loadJson("m3u1",[]);          // {id,name,url} or {id,name,text}
-let LIST_ID="",CHANNELS=[],SHOWN=0,SHOW_MAX=200,LIVE_REQ=0;
+const LIVE_URL="https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8";
+const CATS=["All","News","Sports","Entertainment","Movies","Other"];
+// The list is grouped by country only, so categories are guessed from channel names.
+const CAT_RX=[["Sports",/sport|cricket|football|futbol|golf|racing/i],
+  ["News",/news|ndtv|aaj ?tak|abp|republic|india today|india tv|times now|wion|sansad|24\b|cnn|bbc world|al ?jazeera|france ?24|dw\b/i],
+  ["Movies",/movie|cinema|cine|film/i],
+  ["Entertainment",/entertain|music|comedy|drama|kids|national|bharati|series|life/i]];
+const catOf=n=>(CAT_RX.find(x=>x[1].test(n))||["Other"])[0];
+let ALL=[],CHANNELS=[],CAT="All",SHOW_MAX=200,LOADING=false;
+let REGION=loadJson("liveRegion","India");
 const liveMsg=t=>{$("#liveMsg").textContent=t||""};
-// XXX / porn / erotic channels are always dropped; generic "18+" / "adult" groups are dropped only while the lock is ON.
 const channelAllowed=c=>{const n=c.name+" "+c.group;
   if(/\b(xxx|porn\w*|erotic\w*)(?![a-z0-9])/i.test(n))return false;
   return !STRICT||!/\b(18\+|adults?)(?![a-z0-9])/i.test(n)};
 
-function openLive(){
-  renderTabs();
-  if(!LIST_ID&&LISTS.length)selectList(LISTS[0].id);
-  else renderChannels();   // the adult-content lock may have changed
+$("#setPanel h2").insertAdjacentHTML("afterend",'<div class="set-group"><div class="set-title">Live TV</div><div class="cardbox"><div class="set-row"><div class="set-row-text"><b>Region</b></div><select id="liveRegion" aria-label="Live TV region"></select></div></div></div>');
+function fillRegions(){
+  const all=[...new Set([REGION,...ALL.map(c=>c.group).filter(Boolean)])].sort();
+  $("#liveRegion").innerHTML=all.map(g=>`<option${g===REGION?" selected":""}>${esc(g)}</option>`).join("");
 }
-function renderTabs(){
-  $("#m3uTabs").innerHTML=LISTS.map(l=>`<button class="sn${l.id===LIST_ID?" on":""}" data-id="${esc(l.id)}">${esc(l.name)}</button>`).join("")+
-    (LIST_ID?'<button class="sn" data-reload="1">↻ Reload</button><button class="sn" data-remove="1">Remove</button>':"");
-}
-function clearChannels(){CHANNELS=[];$("#chList").innerHTML="";$("#liveFilters").hidden=true;$("#chMore").hidden=true}
-async function selectList(id){
-  const l=LISTS.find(x=>x.id===id);if(!l)return;
-  const req=++LIVE_REQ;
-  LIST_ID=id;clearChannels();renderTabs();liveMsg("Loading playlist…");
+$("#liveRegion").onchange=e=>{REGION=e.target.value;saveJson("liveRegion",REGION);SHOW_MAX=200;renderChannels()};
+
+async function loadChannels(){
+  if(ALL.length||LOADING)return;
+  LOADING=true;liveMsg("Loading channels…");
   try{
-    const r=await provCall("loadPlaylist",l.url||"",l.text||"");
-    if(req!==LIVE_REQ)return;
+    const r=await provCall("loadPlaylist",LIVE_URL,"");
     if(!r.ok)throw new Error(r.error);
-    useChannels(r);
-  }catch(e){if(req===LIVE_REQ)liveMsg("Couldn't load "+l.name+": "+e.message)}
+    ALL=r.channels;
+    liveMsg("");fillRegions();renderChannels();
+  }catch(e){liveMsg("Couldn't load channels: "+e.message+". Reopen this tab to retry.")}
+  LOADING=false;
 }
-function useChannels(r){
-  CHANNELS=r.channels;
-  const skipped=[r.drmSkipped?r.drmSkipped+" DRM-protected":"",r.unsupportedSkipped?r.unsupportedSkipped+" unsupported":""].filter(Boolean);
-  liveMsg((skipped.length?"Skipped "+skipped.join(" and ")+" channels. ":"")+(r.truncated?"Only the first 15000 channels are shown.":""));
-  const groups=[...new Set(CHANNELS.map(c=>c.group).filter(Boolean))].sort();
-  $("#chGroup").innerHTML='<option value="">All categories</option>'+groups.map(g=>`<option>${esc(g)}</option>`).join("");
-  $("#chQ").value="";$("#liveFilters").hidden=false;SHOW_MAX=200;renderChannels();
-}
+function openLive(){fillRegions();renderChannels();loadChannels()}
 function renderChannels(){
-  const q=$("#chQ").value.trim().toLowerCase(),g=$("#chGroup").value;
-  const hits=[];
-  CHANNELS.forEach((c,i)=>{if((!g||c.group===g)&&(!q||c.name.toLowerCase().includes(q))&&channelAllowed(c))hits.push(i)});
-  $("#chList").innerHTML=hits.slice(0,SHOW_MAX).map(i=>{
-    const c=CHANNELS[i];
-    return `<button class="ch" data-i="${i}">${/^https?:/i.test(c.logo)?`<img loading="lazy" src="${esc(c.logo)}" alt="" onerror="this.remove()">`:""}<span>${esc(c.name)}<small>${esc(c.group)}</small></span></button>`;
-  }).join("")||(CHANNELS.length?'<div class="msg">No channels match.</div>':"");
-  $("#chMore").hidden=hits.length<=SHOW_MAX;
+  $("#catTabs").innerHTML=CATS.map(c=>`<button class="sn${c===CAT?" on":""}" data-cat="${c}">${c}</button>`).join("");
+  $("#liveFilters").hidden=!ALL.length;
+  const q=$("#chQ").value.trim().toLowerCase();
+  CHANNELS=ALL.filter(c=>c.group===REGION&&(CAT==="All"||catOf(c.name)===CAT)&&c.name.toLowerCase().includes(q)&&channelAllowed(c));
+  $("#chList").innerHTML=CHANNELS.slice(0,SHOW_MAX).map((c,i)=>`<button class="ch" data-i="${i}">${/^https?:/i.test(c.logo)?`<img loading="lazy" src="${esc(c.logo)}" alt="" onerror="this.remove()">`:""}<span>${esc(c.name)}</span></button>`).join("")||(ALL.length?'<div class="msg">No channels here.</div>':"");
+  $("#chMore").hidden=CHANNELS.length<=SHOW_MAX;
 }
-async function addList(entry){
-  const req=++LIVE_REQ;
-  liveMsg("Loading playlist…");
-  try{
-    const r=await provCall("loadPlaylist",entry.url||"",entry.text||"");
-    if(!r.ok)throw new Error(r.error);
-    if(req!==LIVE_REQ)return;
-    LISTS=LISTS.filter(l=>!(entry.url&&l.url===entry.url)).concat(entry);
-    const saved=saveJson("m3u1",LISTS);
-    LIST_ID=entry.id;clearChannels();renderTabs();useChannels(r);
-    if(!saved)liveMsg("Too large to remember: this playlist will be gone after you close the app.");
-    $("#m3uUrl").value="";
-  }catch(e){liveMsg("Couldn't add the playlist: "+e.message)}
-}
-$("#m3uAdd").onclick=()=>{
-  const url=$("#m3uUrl").value.trim();if(!url){liveMsg("Paste a playlist link first.");return}
-  let name="Playlist";try{name=new URL(url).hostname}catch(e){}
-  addList({id:String(Date.now()),name,url});
-};
-$("#m3uFileBtn").onclick=()=>$("#m3uFile").click();
-$("#m3uFile").onchange=async e=>{
-  const f=e.target.files[0];e.target.value="";if(!f)return;
-  if(f.size>5*1024*1024){liveMsg("That file is over 5 MB. Add it by link instead.");return}
-  addList({id:String(Date.now()),name:f.name.replace(/\.m3u8?$/i,""),text:await f.text()});
-};
-$("#m3uTabs").onclick=e=>{
-  const t=e.target.dataset;
-  if(t.id)selectList(t.id);
-  else if(t.reload)selectList(LIST_ID);
-  else if(t.remove&&confirm("Remove this playlist?")){
-    LISTS=LISTS.filter(l=>l.id!==LIST_ID);saveJson("m3u1",LISTS);LIST_ID="";LIVE_REQ++;
-    clearChannels();liveMsg("");openLive();
-  }
-};
+$("#catTabs").onclick=e=>{const c=e.target.dataset.cat;if(c){CAT=c;SHOW_MAX=200;renderChannels()}};
 $("#chQ").oninput=()=>{SHOW_MAX=200;renderChannels()};
-$("#chGroup").onchange=()=>{SHOW_MAX=200;renderChannels()};
 $("#chMore").onclick=()=>{SHOW_MAX+=200;renderChannels()};
 $("#chList").onclick=async e=>{
   const b=e.target.closest(".ch");if(!b)return;
   const c=CHANNELS[b.dataset.i];if(!c)return;
   if(!(window.Android&&Android.playNative)){liveMsg("Playback needs the Android app.");return}
+  const embed=/youtube\.com|youtu\.be|twitch\.tv/i.test(c.url);
   let type=c.type;
-  if(!type){
+  if(!type&&!embed){
     liveMsg("Opening "+c.name+"…");
     try{const r=await provCall("streamType",c.url,JSON.stringify(c.headers));if(!r.ok)throw new Error(r.error);type=r.type;liveMsg("")}
     catch(err){liveMsg("Couldn't open "+c.name+": "+err.message);return}
   }
-  Android.playNative(JSON.stringify({title:c.name,baseTitle:c.name,path:"",movie:false,se:0,ep:0,epList:[],dubs:[],dubVers:[],dub:0,
+  Android.playNative(JSON.stringify({live:true,embed,title:c.name,baseTitle:c.name,path:"",movie:false,se:0,ep:0,epList:[],dubs:[],dubVers:[],dub:0,
     startPos:0,base:"",sources:[{url:c.url,type,q:0,headers:c.headers,provider:"Live TV",name:c.name}],subs:[]}));
 };

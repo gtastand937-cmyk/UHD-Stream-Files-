@@ -81,6 +81,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
+    private var isLive = false
+    private var liveSpeed = 1f
     private lateinit var sources: List<Triple<String, String, Int>> // url, type, quality
     private var subs: List<Triple<String, String, String>> = emptyList()
     // Per-stream request headers supplied by the providers, keyed by stream URL
@@ -316,6 +318,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val p = playerView.player ?: return super.dispatchKeyEvent(event)
+        if (isLive) return super.dispatchKeyEvent(event)
         val down = event.action == K.ACTION_DOWN
         val first = down && event.repeatCount == 0
         val inBar = topBar.hasFocus()
@@ -437,6 +440,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (s > 0 && e > 0) Pair(s, e) else null
             }
         }
+        isLive = d.optBoolean("live", false)
         dubIdx = d.optInt("dub", 0)
         startPos = d.optLong("startPos", 0L)
         val da = d.optJSONArray("dubs")
@@ -542,6 +546,18 @@ class PlayerActivity : AppCompatActivity() {
         loadingText = TextView(this).apply { setTextColor(GOLD_LIGHT); textSize = 14f; typeface = Typeface.DEFAULT_BOLD }
         loadingBox.addView(loadingText)
         root.addView(loadingBox, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        if (isLive) {
+            // Live TV: only back, speed and play/pause
+            for (i in topBar.childCount - 1 downTo 1) if (topBar.getChildAt(i) !== titleView) topBar.removeViewAt(i)
+            topBar.addView(barBtn("Speed") { speedDialog() })
+            playerView.setShowRewindButton(false)
+            playerView.setShowFastForwardButton(false)
+            playerView.setShowPreviousButton(false)
+            playerView.setShowNextButton(false)
+            listOf("exo_bottom_bar", "exo_progress").forEach { n ->
+                ctrlView(n)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+            }
+        }
         setContentView(root)
         if (tvMode) playerView.requestFocus()
 
@@ -587,6 +603,14 @@ class PlayerActivity : AppCompatActivity() {
             { rank(sources[it].third) },
             { if (sources[it].third in 1..1080) -sources[it].third else sources[it].third }
         ))
+    }
+
+    private fun speedDialog() {
+        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        choiceDialog("Speed", speeds.map { "${it}x" }, speeds.indexOf(liveSpeed)) {
+            liveSpeed = speeds[it]
+            playerView.player?.setPlaybackSpeed(liveSpeed)
+        }
     }
 
     private fun settingsDialog() {
@@ -1235,6 +1259,7 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isLive && isPlaying) playerView.player?.setPlaybackSpeed(liveSpeed)
                 if (isPlaying) {
                     info.visibility = View.GONE
                     hideLoading()

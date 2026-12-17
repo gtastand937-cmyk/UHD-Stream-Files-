@@ -659,7 +659,7 @@ body{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
 #livePanel .set-save{padding:10px 16px;margin-right:8px;border-radius:999px;border:1px solid var(--line);background:#06133d;color:var(--ac2);font-weight:700;font-size:12.5px}
 #livePanel .set-hint{display:block;font-size:12px;color:var(--mu);margin-top:8px}
 #chMore[hidden]{display:none}
-#m3uTabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+#catTabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 #chList{display:grid;gap:8px}
 .ch{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 12px;border-radius:12px;background:#051037;border:1px solid var(--line);color:var(--tx);min-width:0}
 .ch img{width:44px;height:44px;object-fit:contain;flex:0 0 44px}
@@ -1001,21 +1001,9 @@ document.addEventListener("DOMContentLoaded",()=>{
 
 <section id="livePanel" class="page-panel" hidden>
   <h2>Live TV</h2>
-  <div class="cardbox">
-    <div class="set-field">
-      <label for="m3uUrl">M3U playlist</label>
-      <input id="m3uUrl" type="url" placeholder="Paste your playlist link" autocomplete="off">
-      <button class="set-save" id="m3uAdd">Add playlist</button>
-      <button class="set-save" id="m3uFileBtn">Import file</button>
-      <input id="m3uFile" type="file" hidden>
-      <span class="set-hint" id="liveMsg" role="status"></span>
-    </div>
-  </div>
-  <div id="m3uTabs"></div>
-  <div id="liveFilters" hidden>
-    <input id="chQ" type="search" placeholder="Search channels…">
-    <select id="chGroup" aria-label="Channel category"></select>
-  </div>
+  <span class="set-hint" id="liveMsg" role="status"></span>
+  <div id="catTabs"></div>
+  <div id="liveFilters" hidden><input id="chQ" type="search" placeholder="Search channels…"></div>
   <div id="chList"></div>
   <button class="more" id="chMore" hidden>Show more</button>
 </section>
