@@ -71,9 +71,22 @@ const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
 const LIVE_URL="https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8";
 // Live TV combines two public lists: Free-TV and iptv-org (grouped by country; the adult list is never used).
 const LIVE_URLS=[LIVE_URL,"https://iptv-org.github.io/iptv/index.country.m3u"];
+// AnyFilm TV: its channel list is fetched live (stream links are short-lived, so channels open through its embed player).
+async function loadAnyfilm(){
+  const base="https://anyfilmtv.pages.dev";
+  let list=[];
+  try{const j=JSON.parse(await getFast(base+"/api/public/channels",15000));list=Array.isArray(j)?j:(j.channels||[])}catch(e){}
+  if(!list.length){const j=JSON.parse(await getFast(base+"/api/channels",15000));list=Array.isArray(j)?j:[]}
+  const ok=/^https?:/i;
+  return {ok:true,channels:list.filter(c=>c&&c.id!=null&&c.name&&guardVerdict({title:String(c.name),genres:[c.category,c.group],logo:c.logo})!==2).map(c=>({
+    name:String(c.name),group:"India",logo:ok.test(c.logo||"")?c.logo:"",headers:{},
+    url:ok.test(c.embed||"")?c.embed:base+"/embed/"+encodeURIComponent(c.id)
+  }))};
+}
+
 // Channels added by hand (always listed first, under the region in "group").
 const EXTRA_CHANNELS=[
-  {name:"India Live 1",group:"India",logo:"",type:"m3u8",headers:{},url:"https://drk6xq0vhn.gpcdn.net/hls/set_max_m4fb8dz2wp6kr9s_720/index.m3u8"}
+  {name:"Sony MAX",group:"India",logo:"https://commons.wikimedia.org/wiki/Special:FilePath/SONY_MAX_Logo_2022.png",type:"m3u8",headers:{},url:"https://drk6xq0vhn.gpcdn.net/hls/set_max_m4fb8dz2wp6kr9s_720/index.m3u8"}
 ];
 const CATS=["All","News","Sports","Entertainment","Movies","Other"];
 // The list is grouped by country only, so categories are guessed from channel names.
@@ -100,7 +113,7 @@ async function loadChannels(){
   if(ALL.length||LOADING)return;
   LOADING=true;liveMsg("Loading channels…");
   try{
-    const rs=await Promise.allSettled(LIVE_URLS.map(u=>provCall("loadPlaylist",u,"")));
+    const rs=await Promise.allSettled([loadAnyfilm(),...LIVE_URLS.map(u=>provCall("loadPlaylist",u,""))]);
     const seen=new Set(),merged=[];let lastErr="";
     for(const c of EXTRA_CHANNELS){merged.push(c);seen.add(c.url.split("?")[0].toLowerCase());seen.add(c.group+"|"+nrm(c.name))}
     for(const x of rs){
@@ -135,7 +148,7 @@ $("#chList").onclick=async e=>{
   const b=e.target.closest(".ch");if(!b)return;
   const c=CHANNELS[b.dataset.i];if(!c)return;
   if(!(window.Android&&Android.playNative)){liveMsg("Playback needs the Android app.");return}
-  const embed=/youtube\.com|youtu\.be|twitch\.tv/i.test(c.url);
+  const embed=/youtube\.com|youtu\.be|twitch\.tv|anyfilmtv\.pages\.dev/i.test(c.url);
   let type=c.type;
   if(!type&&!embed){
     liveMsg("Opening "+c.name+"…");

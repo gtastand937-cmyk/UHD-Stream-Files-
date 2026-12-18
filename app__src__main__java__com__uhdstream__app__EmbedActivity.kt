@@ -49,6 +49,7 @@ class EmbedActivity : AppCompatActivity() {
         val d = JSONObject(intent.getStringExtra("data") ?: "{}")
         val url = d.getJSONArray("sources").getJSONObject(0).getString("url")
         val twitch = url.contains("twitch.tv")
+        val anyfilm = url.contains("anyfilmtv.pages.dev")
 
         web = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -56,14 +57,18 @@ class EmbedActivity : AppCompatActivity() {
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             webChromeClient = WebChromeClient()
+            if (anyfilm) webViewClient = android.webkit.WebViewClient()
         }
         fun btn(label: String, action: () -> Unit) = Button(this).apply { text = label; setOnClickListener { action() } }
         bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         bar.addView(btn("←") { finish() })
         bar.addView(TextView(this).apply { text = d.optString("title"); setTextColor(Color.WHITE); maxLines = 1 },
             LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(btn("Play / Pause") { web.evaluateJavascript("toggle()", null) })
-        if (!twitch) bar.addView(btn("Speed") { speedDialog() })
+        bar.addView(btn("Play / Pause") {
+            web.evaluateJavascript(
+                if (anyfilm) "(function(){var v=document.querySelector('video');if(v){v.paused?v.play():v.pause()}})()" else "toggle()", null)
+        })
+        if (!twitch && !anyfilm) bar.addView(btn("Speed") { speedDialog() })
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -77,7 +82,9 @@ class EmbedActivity : AppCompatActivity() {
         web.setOnTouchListener { _, _ -> showBar(); false }
         showBar()
 
-        if (twitch) {
+        if (anyfilm) {
+            web.loadUrl(url)
+        } else if (twitch) {
             val name = Regex("twitch\\.tv/([A-Za-z0-9_]+)").find(url)?.groupValues?.get(1) ?: return fail()
             show("""<script src="https://player.twitch.tv/js/embed/v1.js"></script><script>
                 var p=new Twitch.Player("p",{channel:"$name",width:"100%",height:"100%",controls:false,parent:["com.uhdstream.app"]});
