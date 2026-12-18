@@ -38,11 +38,16 @@ function renderDefProvs(){
   box.innerHTML='<div class="set-row"><div class="set-row-text"><small>Tried first, in this order, for every title. If none of them has it, the other providers are used automatically.</small></div></div>'+rows+
     '<div class="set-row"><div class="set-row-text"><b>Reset order</b><small>Castle · MovieBox Web · 1Flex · HdHub4u · MX Player</small></div><button class="def-reset" id="defReset">Reset</button></div>';
 }
+function provStatus(id){
+  if(typeof PROV_OKT!=="undefined"&&PROV_OKT[id])return "✓ worked";
+  const e=(typeof PROV_SERR!=="undefined"&&PROV_SERR[id])||(typeof PROV_ERR!=="undefined"&&PROV_ERR[id])||"";
+  return e?("⚠ "+String(e).replace(/\s+/g," ").slice(0,70)):"not used yet";
+}
 function renderSources(){
   const list=$("#provList");if(!list)return;
   applyProviderDefaults();
   renderProvStat();
-  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,(p.vtype?p.vtype+" · ":"")+"stream + download"+(p.upDisabled?" · flagged broken upstream":""),!OFF.has(p.id))).join("");
+  list.innerHTML=PROVS.map(p=>swRow("data-prov",p.id,p.pname,(p.vtype?p.vtype+" · ":"")+(p.upDisabled?"flagged broken upstream · ":"")+provStatus(p.id),!OFF.has(p.id))).join("");
   renderDefProvs();
 }
 window.addEventListener("vega:install",renderProvStat);

@@ -1677,7 +1677,7 @@ function renderDet(it,m){
           if(probed.has(k)||D.id!==curDetId)return;
           probed.add(k);
           try{
-            const r=await Promise.race([requestPlay(v,true,se0,ep0),new Promise((_,rej)=>setTimeout(()=>rej(new Error("no answer within 20 seconds")),20000))]);
+            const r=await Promise.race([requestPlay(v,true,se0,ep0),new Promise((_,rej)=>setTimeout(()=>rej(new Error("no answer within 45 seconds")),45000))]);
             if(D.id!==curDetId)return;
             if(good(r)){
               markPlayableVer(v,se0,ep0);
@@ -1692,7 +1692,7 @@ function renderDet(it,m){
         const queue=[];
         let running=0;
         const pump=()=>{
-          while(running<10&&queue.length&&D.id===curDetId){
+          while(running<14&&queue.length&&D.id===curDetId){
             const v=queue.shift();
             running++;
             probeOne(v).finally(()=>{running--;pump()});
@@ -1708,7 +1708,7 @@ function renderDet(it,m){
         });
         if(D.id!==curDetId)return;
         // Wait briefly for in-flight probes if nothing playable found yet
-        const deadline=Date.now()+22000;
+        const deadline=Date.now()+30000;
         while(!foundPlayable&&(running>0||queue.length)&&Date.now()<deadline&&D.id===curDetId){
           await new Promise(r=>setTimeout(r,150));
         }
@@ -1918,8 +1918,28 @@ async function resolveProviderForTitle(title,year){
   return await resolveProvidersStreaming(title,year,null);
 }
 
+// A provider counts as playable the moment it returns streams, no matter how late (slow providers used to time out of
+// the race and never reached the player list). The list is pushed to an open native player, debounced.
+const PROV_OKT={};
+let _feedT=0;
+function onProviderResolved(v,se,ep,titleId){
+  try{
+    PROV_OKT[v.provider]=Date.now();
+    if(typeof D==="undefined"||!D||D.id!==titleId)return;
+    markPlayableVer(v,se,ep);
+    const f=window.__playerFeed;
+    if(f&&f.id===D.id&&f.se===(se||0)&&f.ep===(ep||0)){
+      clearTimeout(_feedT);
+      _feedT=setTimeout(()=>{
+        const playable=getPlayableVers(se,ep);D._playerVers=playable;
+        if(window.Android&&typeof Android.updatePlayerProviders==="function"){try{Android.updatePlayerProviders(JSON.stringify(playable))}catch(_){}}
+      },400);
+    }
+  }catch(_){}
+}
 async function requestPlay(v,withEpisode,se,ep,isDl){
   if(!v||!v.provider||!v.subjectId)return {code:1,data:{hasResource:false,streams:[]}};
+  const titleId=(typeof D!=="undefined"&&D)?D.id:null;
   const key=streamCacheKey(v,se,ep,isDl);
   if(window.__providerStreamCache&&window.__providerStreamCache[key])return window.__providerStreamCache[key];
   const pdef=PROVS.find(x=>x.id===v.provider);
@@ -1942,6 +1962,7 @@ async function requestPlay(v,withEpisode,se,ep,isDl){
   if(streams.length){
     window.__providerStreamCache=window.__providerStreamCache||{};
     window.__providerStreamCache[key]=normalized;
+    if(!isDl)onProviderResolved(v,se,ep,titleId);
   }
   return normalized;
 }
@@ -1988,13 +2009,13 @@ function startBackgroundPlayableProbe(se,ep,pushToNative){
     }
   };
   const pump=()=>{
-    while(running<10&&queue.length&&D.id===curId){
+    while(running<14&&queue.length&&D.id===curId){
       const cand=queue.shift();
       const k=verKey(cand);
       if(probed.has(k))continue;
       probed.add(k);
       running++;
-      Promise.race([requestPlay(cand,true,se,ep),new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),14000))])
+      Promise.race([requestPlay(cand,true,se,ep),new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),45000))])
         .then(r=>{
           if(D.id===curId&&good(r)){
             markPlayableVer(cand,se,ep);
@@ -2127,6 +2148,7 @@ async function play(se,ep){
     SRC=sources(winR).map(x=>({...x,q:qual(x),t:stype(x)})).sort((a,b)=>(b.q-a.q)||((a.t==="mpd")-(b.t==="mpd")));
     $("#srcs").innerHTML=SRC.map((x,i)=>`<button class="sn" data-i="${i}">${x.name?esc(x.name)+" · ":""}${x.q?x.q+"p":""} ${x.t.toUpperCase()}</button>`).join("");
     if(window.Android&&Android.playNative){
+      window.__playerFeed={id:D.id,se:se||0,ep:ep||0};
       let subs=[];
       try{const caps=await getCaps(SRC[0]);subs=caps.map(c=>({url:c.url,lang:c.lan||"und",label:c.lanName||c.lan||"Subtitle"}))}catch(e){}
       const epList=(D.seasons||[]).flatMap(s=>s.eps.map(e=>({se:s.n,ep:e.episode})));
@@ -2753,6 +2775,12 @@ function dlFetchStreams(ctx,i){
   const withT=pr=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error("timed out")),30000))]);
   const p=(async()=>{
     try{
+      // 1) streams already resolved for playback are shown at once
+      const hit=window.__providerStreamCache&&window.__providerStreamCache[streamCacheKey(v,ctx.se,ctx.ep,false)];
+      if(hit){
+        const pre=DLN.parse(hit,v);
+        if(pre.streams.some(x=>x.downloadable)){dlUpgrade(ctx,i,key,v,pre,withT);return {streams:pre.streams,error:"",notes:pre.notes}}
+      }
       let out=DLN.parse(await withT(requestPlay(v,true,ctx.se,ctx.ep,true)),v);
       if(!out.streams.some(x=>x.downloadable)){   // the download-mode lookup came back empty: reuse the normal stream list
         try{const alt0=DLN.parse(await withT(requestPlay(v,true,ctx.se,ctx.ep,false)),v);if(alt0.streams.some(x=>x.downloadable))out=alt0}catch(_){}
@@ -2780,6 +2808,23 @@ function dlFetchStreams(ctx,i){
     }
   });
   return p;
+}
+// 2) then the full download-mode list (all qualities) replaces it, keeping the user's selected stream
+async function dlUpgrade(ctx,i,key,v,pre,withT){
+  try{
+    const full=DLN.parse(await withT(requestPlay(v,true,ctx.se,ctx.ep,true)),v);
+    const oldN=pre.streams.filter(x=>x.downloadable).length,newN=full.streams.filter(x=>x.downloadable).length;
+    if(newN<=oldN||DL_CTX!==ctx||ctx.abort)return;
+    ctx.cache[key]=Promise.resolve({streams:full.streams,error:"",notes:full.notes});
+    ctx.avail[key]={s:"ok",n:newN};
+    if(ctx.vi===i&&!ctx.loadingStreams){
+      const selUrl=ctx.streams[ctx.si]&&ctx.streams[ctx.si].url;
+      ctx.streams=full.streams;ctx.notes=full.notes||[];
+      const k=selUrl?ctx.streams.findIndex(x=>x.url===selUrl):-1;
+      ctx.si=k>=0?k:ctx.streams.findIndex(x=>x.downloadable);
+      dlRenderAll();
+    }else renderProviders();
+  }catch(_){}
 }
 async function dlProbeOthers(ctx){
   if(ctx.probing)return;ctx.probing=true;

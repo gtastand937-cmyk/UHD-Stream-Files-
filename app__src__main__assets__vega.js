@@ -1432,15 +1432,35 @@
     return "MP4";
   }
 
+  // Map a pixel height to the buckets the player understands.
+  function qBucket(n) {
+    n = Number(n) || 0;
+    if (n >= 1900) return "2160";
+    if (n >= 1000) return "1080";
+    if (n >= 600) return "720";
+    if (n >= 400) return "480";
+    if (n >= 200) return "360";
+    return "";
+  }
+  // Pull a quality out of ONE piece of text. `loose` also accepts words like 4K / UHD / FHD / HD / SD, but only as
+  // separate words, so "hdhub4u", "UHDMovies" or a domain can never force a quality.
+  function qualityFrom(text, loose) {
+    const s = String(text || "");
+    let m = /(?:^|[^0-9a-z])(2160|1440|1080|720|576|540|480|360|240)\s*[pi]?(?![0-9])/i.exec(s);
+    if (m) return qBucket(m[1]);
+    m = /(?:^|[^0-9a-z])\d{3,4}\s*[x×]\s*(\d{3,4})(?![0-9])/i.exec(s);   // 1920x1080
+    if (m) return qBucket(m[1]);
+    if (!loose) return "";
+    if (/(?:^|[^a-z0-9])(4k|uhd|ultra[\s._-]?hd)(?![a-z0-9])/i.test(s)) return "2160";
+    if (/(?:^|[^a-z0-9])(fhd|full[\s._-]?hd)(?![a-z0-9])/i.test(s)) return "1080";
+    if (/(?:^|[^a-z0-9])hd(?![a-z0-9])/i.test(s)) return "720";
+    if (/(?:^|[^a-z0-9])sd(?![a-z0-9])/i.test(s)) return "480";
+    return "";
+  }
+  // The provider's own quality field wins, then the variant title, then the server label; the URL is used last
+  // and only for an explicit number such as "1080p".
   function inferQuality(q, server, url) {
-    const src = `${q || ""} ${server || ""} ${url || ""}`;
-    if (/2160|4k|uhd/i.test(src)) return "2160";
-    if (/1080|fhd/i.test(src)) return "1080";
-    if (/720|hd/i.test(src)) return "720";
-    if (/480|sd/i.test(src)) return "480";
-    if (/360/i.test(src)) return "360";
-    const m = String(q || "").match(/(\d{3,4})/);
-    return m ? m[1] : "";
+    return qualityFrom(q, true) || qualityFrom(server, true) || qualityFrom(String(url || "").split("?")[0], false) || "";
   }
 
   function pickEpisodeLink(epList, se, ep) {
@@ -1559,7 +1579,7 @@
           outStreams.push({
             url: s.link,
             format: inferFormat(s.type, s.link),
-            resolutions: inferQuality(s.quality || cand.qualityHint, s.server, s.link),
+            resolutions: qualityFrom(s.quality, true) || qualityFrom(cand.qualityHint, true) || inferQuality("", s.server, s.link),
             name: s.server || (getProvider(providerValue)?.display_name || providerValue),
             headers: (s.headers && typeof s.headers === "object") ? s.headers : {},
             langs: v.lang || "",
