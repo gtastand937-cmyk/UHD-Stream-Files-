@@ -102,7 +102,7 @@ class EmbedActivity : AppCompatActivity() {
     }
 
     private fun show(script: String) = web.loadDataWithBaseURL(base,
-        "<style>html,body,#p{margin:0;width:100%;height:100%;background:#000}</style><div id=\"p\"></div>$script" +
+        "<style>html,body,#p{margin:0;width:100%;height:100%;background:#000000}</style><div id=\"p\"></div>$script" +
         // Stretch the 16:9 video to the whole screen, then enlarge to 109%
         "<style>iframe{position:fixed;left:50%;top:50%;width:100vw!important;height:56.25vw!important;border:0}</style>" +
         "<script>setInterval(function(){var f=document.querySelector('iframe');if(f)f.style.transform=" +

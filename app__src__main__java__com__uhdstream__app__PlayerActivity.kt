@@ -71,11 +71,11 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         @Volatile var current: PlayerActivity? = null
-        private val GOLD = Color.parseColor("#087BFF")
-        private val GOLD_LIGHT = Color.parseColor("#C0C0C0")
-        private val INK = Color.parseColor("#020B2D")
-        private val CARD = Color.parseColor("#061344")
-        private val MUTED = Color.parseColor("#C0C0C0")
+        private val GOLD = Color.parseColor("#E73F93")
+        private val GOLD_LIGHT = Color.parseColor("#B5BCCB")
+        private val INK = Color.parseColor("#0B0F1A")
+        private val CARD = Color.parseColor("#192032")
+        private val MUTED = Color.parseColor("#B5BCCB")
         private val ERR = Color.parseColor("#FF9B8F")
     }
 
@@ -283,7 +283,7 @@ class PlayerActivity : AppCompatActivity() {
         isFocusable = true
         isFocusableInTouchMode = true
         setOnFocusChangeListener { v, has ->
-            v.setBackgroundColor(if (has) 0x44E9C77B else Color.TRANSPARENT)
+            v.setBackgroundColor(if (has) 0x44EF7DB6 else Color.TRANSPARENT)
         }
         this.text = text
         setTextColor(GOLD_LIGHT)
@@ -312,7 +312,7 @@ class PlayerActivity : AppCompatActivity() {
             for (i in 0 until v.childCount) makeFocusable(v.getChildAt(i))
         } else if (v.isFocusable && v !== topBar) {
             v.isFocusableInTouchMode = true
-            v.setOnFocusChangeListener { x, has -> x.setBackgroundColor(if (has) 0x55E9C77B else 0) }
+            v.setOnFocusChangeListener { x, has -> x.setBackgroundColor(if (has) 0x55EF7DB6 else 0) }
         }
     }
 
@@ -534,7 +534,7 @@ class PlayerActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(18), dp(12), dp(20), dp(12))
             background = GradientDrawable().apply {
-                setColor(0xEE0B0A07.toInt()); cornerRadius = dp(16).toFloat(); setStroke(dp(1), GOLD)
+                setColor(0xEE0B0F1A.toInt()); cornerRadius = dp(16).toFloat(); setStroke(dp(1), GOLD)
             }
             visibility = View.GONE
             isClickable = false   // never blocks the player controls underneath
@@ -776,7 +776,7 @@ class PlayerActivity : AppCompatActivity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(INK); cornerRadius = dp(20).toFloat(); setStroke(dp(1), 0x66D4AF37)
+                setColor(INK); cornerRadius = dp(20).toFloat(); setStroke(dp(1), 0x66E6368E)
             }
             setPadding(dp(16), dp(16), dp(16), dp(12))
         }
@@ -797,14 +797,14 @@ class PlayerActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(14), dp(11), dp(14), dp(11))
                 background = GradientDrawable().apply {
-                    setColor(if (isSel) 0x24D4AF37 else CARD)
+                    setColor(if (isSel) 0x24E6368E else CARD)
                     cornerRadius = dp(14).toFloat()
                     setStroke(if (isSel) dp(2) else dp(1), if (isSel) GOLD else 0x2EFFFFFF)
                 }
                 isClickable = true
                 isFocusable = true
                 isFocusableInTouchMode = true
-                setOnFocusChangeListener { v, has -> v.alpha = if (has) 1f else 0.75f; v.setBackgroundColor(if (has) 0x44E9C77B else 0) }
+                setOnFocusChangeListener { v, has -> v.alpha = if (has) 1f else 0.75f; v.setBackgroundColor(if (has) 0x44EF7DB6 else 0) }
                 setOnClickListener { dlg.dismiss(); onPick(i) }
             }
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -847,7 +847,7 @@ class PlayerActivity : AppCompatActivity() {
             setPadding(0, dp(10), 0, dp(6))
             isFocusable = true
             isFocusableInTouchMode = true
-            setOnFocusChangeListener { v, has -> v.setBackgroundColor(if (has) 0x44E9C77B else 0) }
+            setOnFocusChangeListener { v, has -> v.setBackgroundColor(if (has) 0x44EF7DB6 else 0) }
             setOnClickListener { dlg.dismiss() }
         })
         dlg.setContentView(card)
