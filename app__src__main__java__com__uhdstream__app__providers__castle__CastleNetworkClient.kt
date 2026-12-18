@@ -346,7 +346,6 @@ object CastleNetworkClient {
             1 -> { // Series
                 val seriesTitles = listOf(
                     "Popular WebSeries",
-                    "Hot Erotic Series",
                     "Reality Shows",
                     "Crazy Short Shows",
                     "Most Watching Trending Now"

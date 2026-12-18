@@ -1145,72 +1145,168 @@ async function postFast(url,bodyObj,ms=6000,extraHeaders={}){
   }catch(e){clearTimeout(t);throw e}
 }
 
-// ---- two-tier adult & 18+ screening ----
-// Tier 1 (explicit / XXX): porn, erotica, adult-platform titles, XXX / X ratings, provider "adult" flags
-//   -> ALWAYS hidden from catalogue, search and playback. The Adult Content Lock does not change this.
-// Tier 2 (mature 18+, not XXX): 18+ / R / TV-MA / mild sexual themes / Horror
-//   -> always visible and playable; a warning is shown before playing ONLY when the Adult Content Lock is ON.
+// ---- Content Guard: on-device screening engine ----
+// Restricted titles are blocked everywhere (shelves, spotlight, search, posters, details, channels) and stay blocked for good:
+// no setting, PIN or lock toggle can bring them back.
+// Mature (18+) titles that pass the screen stay available; a warning (play / cancel) is shown before playback while the Content Lock is ON.
 let STRICT=true;try{STRICT=localStorage.getItem("safe2")!=="0"}catch(e){}
-const EXPLICIT_GENRE=/\b(erotic|erotica|adult|sexploitation|softcore|hentai|porn|porno|xxx)\b/i;
-const genreText=r=>[r.genre,r.genres,r.tags].flat().filter(v=>v!=null).map(String).join(",");
 let PIN="";try{PIN=localStorage.getItem("pin1")||""}catch(e){}
 const askPin=()=>!PIN||prompt("Enter parental PIN")===PIN;
 const VC=(()=>{try{return JSON.parse(localStorage.getItem("vc4")||"{}")}catch(e){return{}}})();
 const nrm=t=>String(t||"").toLowerCase().replace(/\s*,?\s*season\s*\d+.*$/i,"").replace(/\s*[\[(].*?[\])]\s*/g," ").replace(/[^a-z0-9]+/g," ").trim();
-const MATURE_RATING=/^(?:16\+|17\+|18\+?|r18|nc[\s-]?17\+?|tv[\s-]?ma|r|r\+|unrated|not\s+for\s+minors)$/i;
-const XXX_RATING=/^(?:xxx|x|rx|explicit|adults?\s+only)$/i;
-// Explicit (XXX-type) terms. HARD_CORE is checked in every text field (also descriptions); HARD_NAMES only in
-// titles / names / genres / tags so a stray word in a synopsis never hides a normal title.
-const HARD_CORE=/\b(porn|porno|pornography|pornographic|xxx|hentai|erotic|erotica|nsfw|softcore|orgy|threesome|incest|fetish|bdsm|dominatrix|bondage|masturbat\w*|foreplay|orgasm\w*|milf|cam\s*girl|camgirl|cuckold|nymphomaniac|onlyfans)\b/i;
-const HARD_NAMES=/\b(charmsukh|palang\s*tod|gandii?\s*baat|ullu|kooku|primeflix|hotshots|nuefliks|bigshots|rabbit\s*movies|hotmasti|besharams|moodx|hitprime|cineprime|showhit|feneo|chikooflix|boommovies|neonx|mirchiplay|kangan|digimovieplex|hotx|voovi|fliz\w*|playboy|playgirl|uncensored|emmanuelle|caligula)\b/i;
-// Mild / suggestive terms: never hidden. Only used (title + genre) to flag a title as mature so the 18+ warning shows.
-const SOFT_WORDS=/\b(sex|sexy|sexual|sexuality|sexually|nudity|nude|nudes|naked|sensual|sensuality|sensuous|seduc\w*|topless|striptease|stripper|strip\s*club|lingerie|kinky|hardcore|breasts?|boobs|cleavage|prostitut\w*|brothel|escort|call\s*girl|sugar\s*daddy|sugar\s*baby|cougar|lovemaking|making\s*love|swingers|showgirls|365\s*days|fifty\s*shades|ecchi|taboo|voyeur|peeping|lust\s*stories|mastram|kama\s*sutra|kamasutra|altbalaji|alt\s*balaji|bhabhi|bhabhiji|devar|jeth|sasur|nanad|chachi|mausi|auntie|nighty|kamwali|suhaa?graat|hawas|jism|khwahish|rangrasiya|ashleel)\b/i;
-const RATING_KEYS=/^(rating|agerating|contentrating|maturityrating|certification|classification|parentalrating)$/i;
+const MATURE_RATING=/^(?:16\+|17\+|18\+?|r18\+?|nc[\s-]?17\+?|tv[\s-]?ma|r|r\+|a|ua\s*18\+|unrated|not\s+for\s+minors)$/i;
+const XXX_RATING=/^(?:x{3}|x|rx|explicit|adults?\s+only)$/i;
+const RATING_FIELDS=["rating","ageRating","contentRating","maturityRating","certification","classification","parentalRating"];
+const CERT_MATURE=/^(?:18\+?|r18\+?|nc[\s-]?17|tv[\s-]?ma)$/i;
+const genreText=r=>[r.genre,r.genres,r.tags].flat().filter(v=>v!=null).map(String).join(",");
 let HIDDEN=new Set();try{HIDDEN=new Set(JSON.parse(localStorage.getItem("hidden1")||"[]"))}catch(e){}
 
-async function checkTitleStatus(title){
-  const k=nrm(title);if(!k)return "ok";return VC[k]||"ok";
+// word lists are stored encoded so no restricted term sits in the app as plain text
+const GX=(()=>{
+  const r13=s=>s.replace(/[a-z]/gi,c=>String.fromCharCode((c<="Z"?90:122)>=(c=c.charCodeAt(0)+13)?c:c-26));
+  const d=s=>r13(atob(s));
+  const rx=s=>new RegExp("(?:^|[^a-z0-9])(?:"+d(s)+")(?![a-z0-9])","i");
+  return {
+    strong:["Y2JlYXxjYmVhYnxjYmVhYnRlbmN1bHxjYmVhYnRlbmN1dnB8Y2JlYWZnbmV8a2trfHVyYWdudnxyZWJndnBcaip8YWZzanxmYnNncGJlcnxiZXRsfGJldHZyZnxndWVycmZienJ8dmFwcmZnfHNyZ3ZmdVxqKnxvcWZ6fHFienZhbmdldmt8b2JhcW50cnx6bmZnaGVvbmdcaip8c2JlcmN5bmx8YmV0bmZ6XGoqfHp2eXN8cG56XGYqdHZleXxwbnp0dmV5fHBocHhieXF8YWx6Y3Viem5hdm5wfGJheWxzbmFmfG5xaHlnXGYrKD86c3Z5enx6Yml2cnxpdnFyYnxwYmFncmFnfGJheWwpfG5xaHlnZlxmK2JheWx8ZnJrY3lidmduZ3ZiYXxycHB1dnxjeW5sb2JsfGN5bmx0dmV5fGhhcHJhZmJlcnF8cnp6bmFocnl5cnxwbnl2dGh5bnxwdW5lemZoeHV8Y255bmF0XGYqZ2JxfHRuYXF2dj9cZipvbm5nfGh5eWh8eGJieGh8Y2V2enJzeXZrfHViZ2Z1YmdmfGFocnN5dnhmfG92dGZ1YmdmfGVub292Z1xmK3piaXZyZnx1Ymd6bmZndnxvcmZ1bmVuemZ8emJicWt8dXZnY2V2enJ8cHZhcmNldnpyfGZ1Ymp1dmd8c3JhcmJ8cHV2eGJic3l2a3xvYmJ6emJpdnJmfGFyYmFrfHp2ZXB1dmN5bmx8eG5hdG5hfHF2dHZ6Yml2cmN5cmt8dWJna3xpYmJpdnxzeXZtXGoqfHJlYmd2eFxqKnxjZWJhfG55Z29ueW53dnxueWdcZipvbnlud3Z8em5mZ2Vuenx5aGZnXGYrZmdiZXZyZnx4bnpuXGYqZmhnZW58eG56bmZoZ2VufDM2NVxmK3FubGZ8c3ZzZ2xcZitmdW5xcmZ8ZnVianR2ZXlm","YWhxcnxhaHFyZnxhaHF2Z2x8YWhxdmZnXGoqfGFueHJxfGdiY3lyZmZ8aGFxZXJmZlxqKnxmZ2V2Y2dybmZyfGZnZXZjY3JlXGoqfGZnZXZjXGYrcHlob3x5dmF0cmV2cnxmeHZhYWxcZitxdmNjdmF0fGhhcHliZ3VycQ==","ZnJrfGZya2x8ZnJrdnxmcmtrXGoqfGZycHhmfGZya2hueVxqKnxmcmtobnl2Z2x8ZnJraG55eWx8ZnJrZ3ZhdHxmcmt5cmZmfGZyYWZobnlcaip8ZnJhZmhiaGZ8ZnJxaHBcaip8eWhmZ3x5aGZnc2h5fHloZmdsfHh2YXhsfHh2YXh8Y2ViZmd2Z2hnXGoqfG9lYmd1cnl8cG55eVxmKnR2ZXl8Zmh0bmVcZitxbnFxbHxmaHRuZVxmK29ub2x8eWJpcnpueHZhdHx6bnh2YXRcZit5YmlyfGZqdmF0cmVmP3x2YWdyZXBiaGVmcnxiYXJcZithdnR1Z1xmK2ZnbmFxfHliaXJcZitmcHJhcmY/fG9ycVxmK2ZwcmFyZj98ZmdybnpsfGlibHJoZVxqKnxjcnJjdmF0","eHZmZnx4dmZmcmZ8eHZmZnJxfHh2ZmZyZXx4dmZmdmF0fGZ6YmJwdVxqKnx6bnhyXGYqYmhnfHpueHZhdFxmKmJoZ3xzZXJhcHVcZit4dmZmfHl2Y1xmKnlicHh8ZmFidFxqKg=="].map(rx),
+    weak:rx("dWJnfG9ieXF8YW5odHVnbHxmY3ZwbHxxcmZ2ZXJ8Z3J6Y2duZ3ZiYXxuc3NudmV8enZmZ2VyZmZ8dmFndnpuZ3J8dmFndnpucGx8Y25mZnZiYW5ncnxvdW5vdXZ8b3Vub3V2d3Z8cXJpbmV8d3JndXxmbmZoZXxhbmFucXxwdW5wdXZ8em5oZnZ8bmhhZ3ZyfG5oYWdsfGF2dHVnbHx4bnpqbnl2fGZodW5uP3Rlbm5nfHVuam5mfHd2Znp8eHVqbnV2ZnV8ZW5hdGVuZnZsbnxuZnV5cnJ5fG9lcm5mZ2Y/fG9iYm9mfHB5cm5pbnRyfGF2Y2N5cmY/fGdub2JifHBiaHRuZXxyZnBiZWd8cGJoZWdyZm5hfHViYnhyZXx0bmVuenx1YmFybHpiYmF8b3JxZWJienx5YmlyZWY="),
+    genre:rx("cmViZ3ZwfHJlYmd2cG58bnFoeWd8bnFoeWdmfGZic2dwYmVyfHVyYWdudnxjYmVhXGoqfGtra3xmcmtjeWJ2Z25ndmJhfHJwcHV2"),
+    squash:new RegExp(d("Y2JlYWJ0ZW5jdXxjYmVhZmduZXxmZ2V2Y2dybmZyfGFsemN1YnpuYXZucHxiYXlsc25hZnx6bmZnaGVvbmd8eXZhdHJldnJ8ZmJzZ3BiZXJ8Z3VlcnJmYnpy"),"i"),
+    fuzzy:d("Y2JlYWJ0ZW5jdWx8Y2JlYWJ0ZW5jdXZwfGZnZXZjZ3JuZnJ8ZmJzZ3BiZXJ8eXZhdHJldnJ8ZnJxaHBndmJhfGZya2hueXlsfHZhZ3JlcGJoZWZyfGNlYmZndmdoZ3J8em5mZ2hlb25ndmJhfGFsemN1YnpuYXZucHxmcmFmaGJoZnxndWVycmZienI=").split("|")
+  };
+})();
+// Normalise a text into a few spellings: plain, repeated-letters folded, and spaced-out letters joined.
+function gVariants(s){
+  s=String(s==null?"":s);
+  try{s=s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"")}catch(e){}
+  s=s.toLowerCase().replace(/['’`]/g,"");
+  s=s.replace(/[a-z0-9@$]+/g,t=>/[a-z]/.test(t)&&/[0-9@$]/.test(t)&&t.length<=14?t.replace(/0/g,"o").replace(/1/g,"i").replace(/3/g,"e").replace(/4/g,"a").replace(/5/g,"s").replace(/7/g,"t").replace(/@/g,"a").replace(/\$/g,"s"):t);
+  const a=s.replace(/[^a-z0-9]+/g," ").trim();
+  const b=a.replace(/([a-z])\1{2,}/g,"$1");
+  const c=a.replace(/\b(?:[a-z] ){2,}[a-z]\b/g,m=>m.replace(/ /g,""));
+  return [...new Set([a,b,c])];
 }
-function verifyCards(){ /* Screened synchronously via isAllowedTitle; external check runs on openDet only so shelves/search load instantly */ }
-function hasExplicitSignal(value,depth=0,seen=new Set(),deep=false){
-  if(value==null||depth>7)return false;
-  if(typeof value==="string"||typeof value==="number"){const t=String(value);return HARD_CORE.test(t)||(!deep&&HARD_NAMES.test(t))}
-  if(typeof value!=="object"||seen.has(value))return false;
-  seen.add(value);
-  for(const [key,val] of Object.entries(value)){
-    const isDesc=/descr|content|overview|synopsis|plot|summary/i.test(key);
-    if(typeof val==="object"){if(hasExplicitSignal(val,depth+1,seen,deep||isDesc))return true}
-    else if((isDesc||/genre|tag|label|title|name|classif|category/i.test(key))&&hasExplicitSignal(val,depth+1,seen,deep||isDesc))return true;
+function gEdit1(a,b){ // true when the two words are exactly one edit apart
+  if(a===b||Math.abs(a.length-b.length)>1)return false;
+  let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;
+  if(a.length===b.length)return a.slice(i+1)===b.slice(i+1);
+  return a.length>b.length?a.slice(i+1)===b.slice(i):b.slice(i+1)===a.slice(i);
+}
+const gSkipHash=t=>/^[a-z0-9]{20,}$/.test(t);
+function gStrong(text,fuzzy=true){
+  const vs=gVariants(text);
+  for(const v of vs){
+    for(const rx of GX.strong)if(rx.test(v))return true;
+    if(GX.squash.test(v.replace(/ /g,"")))return true;
+    if(fuzzy)for(const w of v.split(" "))if(w.length>=8&&!gSkipHash(w))for(const f of GX.fuzzy)if(gEdit1(w,f))return true;
   }
   return false;
 }
-const RATING_FIELDS=["rating","ageRating","contentRating","maturityRating","certification","classification","parentalRating"];
-const softText=r=>[r.title,r.name,r.origTitle,genreText(r)].filter(v=>v!=null&&v!=="").map(String).join(" , ");
-// Tier 1: explicit / XXX content. Independent of the Adult Content Lock.
-function isExplicitRecord(record){
-  if(!record)return false;
-  if(record.adult===true||record.isAdult===true||record.is_adult===true)return true;
-  for(const k of RATING_FIELDS){if(record[k]!=null&&XXX_RATING.test(String(record[k]).trim()))return true}
-  if(EXPLICIT_GENRE.test(genreText(record)))return true;
-  return hasExplicitSignal(record);
+function gWeak(text){const vs=gVariants(text),hit=new Set();for(const v of vs){const re=new RegExp(GX.weak.source,"ig");let m;while((m=re.exec(v)))hit.add(m[0].replace(/^[^a-z0-9]/,""))}return hit}
+function gPosterText(u){
+  let s=String(u||"");if(!s||/^data:/i.test(s))return "";
+  try{s=decodeURIComponent(s)}catch(e){}
+  s=s.replace(/^[a-z]+:\/\/[^\/]+/i,"").replace(/\.(?:jpe?g|png|webp|gif|avif|svg)(?=$|[?#])/i,"");
+  return s.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[\/_.\-+?=&%#]+/g," ");
 }
-// Tier 2: 18+ but not XXX. Drives the play warning (shown only while the lock is ON).
-function needsAgeConfirm(record){
-  if(!record)return false;
-  for(const k of RATING_FIELDS){
-    if(record[k]!=null&&MATURE_RATING.test(String(record[k]).trim()))return true;
-  }
-  const g=genreText(record);
-  if(/\b(horror|gore|slasher)\b/i.test(g))return true;
-  return SOFT_WORDS.test(softText(record));
+const gList=v=>[].concat(v==null?[]:v).flat().filter(x=>x!=null&&x!=="").map(String);
+// Judge one record. 2 = restricted, 1 = mature (18+), 0 = ok.
+function guardVerdict(r){
+  if(!r)return 2;
+  if(r.adult===true||r.isAdult===true||r.is_adult===true)return 2;
+  for(const k of RATING_FIELDS)if(r[k]!=null&&XXX_RATING.test(String(r[k]).trim()))return 2;
+  const names=[r.title,r.name,r.origTitle,r.originalTitle,r.original_title,r.original_name,...gList(r.altTitles)].filter(Boolean);
+  const tags=[...gList(r.genre),...gList(r.genres),...gList(r.tags),...gList(r.keywords),...gList(r.category),...gList(r.group)];
+  const poster=[r.image,r.poster,r.background,r.logo,r.poster_path].map(gPosterText).filter(Boolean);
+  const desc=[r.description,r.overview,r.synopsis,r.plot].filter(Boolean).map(String);
+  for(const t of gList(r.genre).concat(gList(r.genres)))if(GX.genre.test(" "+gVariants(t)[0]+" "))return 2;
+  for(const t of names)if(gStrong(t))return 2;
+  for(const t of tags)if(gStrong(t))return 2;
+  for(const t of poster)if(gStrong(t,false))return 2;
+  for(const t of desc)if(gStrong(t,false))return 2;
+  // weaker hints: two of them together (or one plus an 18+ rating) restrict a title
+  const wTitle=new Set(),wDesc=new Set();
+  for(const t of [...names,...tags,...poster])for(const w of gWeak(t))wTitle.add(w);
+  for(const t of desc)for(const w of gWeak(t))wDesc.add(w);
+  let score=wTitle.size*3+wDesc.size;
+  if(score&&mature(r))score+=2;
+  if(score>=6)return 2;
+  return mature(r)?1:0;
 }
+function mature(r){
+  if(!r)return false;
+  if(r._certMature)return true;
+  for(const k of RATING_FIELDS)if(r[k]!=null&&MATURE_RATING.test(String(r[k]).trim()))return true;
+  return /\b(horror|gore|slasher)\b/i.test(genreText(r));
+}
+// kept names used elsewhere in the app
+const isExplicitRecord=r=>guardVerdict(r)===2;
+const needsAgeConfirm=r=>mature(r);
+const guardText=t=>guardVerdict({title:String(t||"")})===2;
+const BLOCKED_SEARCH={test:t=>guardText(t)};
+
+// permanent block list (survives restarts; no setting removes it)
+let GB=new Set();try{GB=new Set(JSON.parse(localStorage.getItem("gb1")||"[]"))}catch(e){}
+function gbSave(){try{let a=[...GB];if(a.length>4000)a=a.slice(-4000);localStorage.setItem("gb1",JSON.stringify(a))}catch(e){}}
+const gKeys=r=>{const k=[],id=String(r.id||r.detailPath||"");if(id)k.push("i:"+id);const t=nrm(r.title||r.name);if(t)k.push("t:"+t);return k};
+function guardBlock(r){let ch=false;for(const k of gKeys(r))if(!GB.has(k)){GB.add(k);ch=true}if(ch)gbSave()}
+async function checkTitleStatus(title){const k=nrm(title);if(!k)return "ok";return GB.has("t:"+k)?"block":(VC[k]||"ok")}
+function verifyCards(){ /* screening runs synchronously in isAllowedTitle; the deeper check runs in the background (guardQueue) */ }
 function isAllowedTitle(record,detail){
   if(!record)return false;
   const hk=String(record.id||record.detailPath||"");
   if(hk&&HIDDEN.has(hk))return false;
-  return !isExplicitRecord(record);
+  if(gKeys(record).some(k=>GB.has(k)))return false;
+  if(guardVerdict(record)===2){guardBlock(record);return false}
+  return true;
 }
-const BLOCKED_SEARCH={test:t=>HARD_CORE.test(String(t))||HARD_NAMES.test(String(t))};
+
+// ---- deep check: TMDB keywords + certifications, run live in the background and cached ----
+let GD={};try{GD=JSON.parse(localStorage.getItem("gd1")||"{}")}catch(e){}
+function gdSave(){try{const k=Object.keys(GD);if(k.length>5000)for(const x of k.slice(0,k.length-4000))delete GD[x];localStorage.setItem("gd1",JSON.stringify(GD))}catch(e){}}
+async function guardCheck(c){
+  const k=String(c.id||"");if(!k)return 0;
+  if(GD[k]!=null)return GD[k];
+  const kind=c.type==="series"?"tv":"movie";
+  let tid=(/^tmdb:(\d+)$/.exec(k)||[])[1]||null,found=null;
+  if(!tid&&/^tt\d+$/.test(k)){
+    const f=await tmdbGet(`/find/${k}?external_source=imdb_id`);
+    found=((kind==="tv"?f.tv_results:f.movie_results)||[])[0]||null;
+    tid=found&&found.id;
+  }
+  if(!tid)return 0;
+  const d=await tmdbGet(`/${kind}/${tid}?append_to_response=keywords,${kind==="tv"?"content_ratings":"release_dates"}`);
+  const kw=((d.keywords&&(d.keywords.keywords||d.keywords.results))||[]).map(x=>x.name);
+  const certs=[];
+  if(kind==="tv")for(const x of (d.content_ratings&&d.content_ratings.results)||[])certs.push([x.iso_3166_1,x.rating]);
+  else for(const x of (d.release_dates&&d.release_dates.results)||[])for(const y of x.release_dates||[])certs.push([x.iso_3166_1,y.certification]);
+  const certMature=certs.some(([cc,v])=>{v=String(v||"").trim();return CERT_MATURE.test(v)||(cc==="US"&&/^(?:R|NC-17)$/i.test(v))||(cc==="IN"&&/^A$/i.test(v))});
+  const rec={id:k,title:d.title||d.name||c.title,origTitle:d.original_title||d.original_name,genres:(d.genres||[]).map(g=>g.name),
+    keywords:kw,overview:d.overview||c.description,adult:d.adult===true||(found&&found.adult===true),_certMature:certMature};
+  let v=guardVerdict(rec);
+  if(v<2)v=Math.max(v,guardVerdict({...c,_certMature:certMature}));
+  GD[k]=v;gdSave();
+  return v;
+}
+function guardApply(c,v){
+  if(v===1)c._mature=true;
+  if(v!==2)return;
+  guardBlock(c);c._blocked=true;
+  const idx=items.indexOf(c);if(idx<0)return;
+  document.querySelectorAll(`#shelves .shelf-card[data-i="${idx}"],#grid .c[data-i="${idx}"]`).forEach(el=>{
+    const shelf=el.closest(".shelf");el.remove();
+    if(shelf){const n=shelf.querySelectorAll(".shelf-card").length;if(!n)shelf.remove();else{const s=shelf.querySelector(".shelf-head span");if(s)s.textContent=n+" titles"}}
+  });
+  if(typeof setSpot==="function")setSpot();
+}
+const GQ=[];let GQ_RUN=0;
+function guardQueue(list){for(const c of list||[]){if(!c||c._gv)continue;c._gv=1;GQ.push(c)}guardPump()}
+function guardPump(){
+  while(GQ_RUN<3&&GQ.length){
+    const c=GQ.shift();GQ_RUN++;
+    guardCheck(c).then(v=>guardApply(c,v)).catch(()=>{c._gv=0}).finally(()=>{GQ_RUN--;guardPump()});
+  }
+}
+
 
 // ---- Provider catalogue adapters ----
 function providerCard(x,provider){
@@ -1266,8 +1362,7 @@ function tmdbCard(x,forceType){
     description:String(x.overview||""),releaseInfo:yr
   };
 }
-async function fetchPublicCatalogue(kind,page){
-  const p=Math.max(1,Number(page)||1);
+async function tmdbSections(kind,p){
   let specs=[];
   if(kind==="discover"){
     specs=[
@@ -1300,18 +1395,20 @@ async function fetchPublicCatalogue(kind,page){
     const d=await tmdbGet(s.path);
     return {title:s.title,items:(d.results||[]).filter(x=>x.poster_path&&(x.title||x.name)).map(x=>tmdbCard(x,s.type))};
   }));
-  const out=res.filter(r=>r.status==="fulfilled"&&r.value.items.length).map(r=>r.value);
-  if(out.length)return out;
+  return res.filter(r=>r.status==="fulfilled"&&r.value.items.length).map(r=>r.value);
+}
+// Cinemeta runs live next to TMDB (not only as a fallback). Its shelves are different lists, and any title TMDB already showed is dropped.
+async function cinemetaSections(kind,p){
+  if(kind==="anime")return [];
   const skip=(p-1)*20;
-  const cmSpecs=kind==="series"
-    ?[{title:"Popular Series",url:`${CINE}/catalog/series/top/skip=${skip}.json`,type:"series"}]
-    :kind==="movies"
-    ?[{title:"Popular Movies",url:`${CINE}/catalog/movie/top/skip=${skip}.json`,type:"movie"}]
-    :[
-      {title:"Popular Movies",url:`${CINE}/catalog/movie/top/skip=${skip}.json`,type:"movie"},
-      {title:"Popular Series",url:`${CINE}/catalog/series/top/skip=${skip}.json`,type:"series"}
-    ];
-  const cmRes=await Promise.allSettled(cmSpecs.map(async s=>{
+  const mv=kind!=="series",sr=kind!=="movies";
+  const specs=[
+    ...(mv?[{title:"Cinemeta · Popular Movies",url:`${CINE}/catalog/movie/top/skip=${skip}.json`,type:"movie"}]:[]),
+    ...(sr?[{title:"Cinemeta · Popular Series",url:`${CINE}/catalog/series/top/skip=${skip}.json`,type:"series"}]:[]),
+    ...(mv?[{title:"Cinemeta · Top Rated Movies",url:`${CINE}/catalog/movie/imdbRating/skip=${skip}.json`,type:"movie"}]:[]),
+    ...(sr?[{title:"Cinemeta · Top Rated Series",url:`${CINE}/catalog/series/imdbRating/skip=${skip}.json`,type:"series"}]:[])
+  ];
+  const res=await Promise.allSettled(specs.map(async s=>{
     const j=JSON.parse(await getFast(s.url,8000));
     return {title:s.title,items:(j.metas||[]).map(m=>({
       id:m.id,source:"public",provider:"cinemeta",type:s.type,title:m.name,
@@ -1319,7 +1416,15 @@ async function fetchPublicCatalogue(kind,page){
       adult:false,rating:m.imdbRating||"",description:m.description||"",releaseInfo:String(m.releaseInfo||"")
     }))};
   }));
-  return cmRes.filter(r=>r.status==="fulfilled"&&r.value.items.length).map(r=>r.value);
+  return res.filter(r=>r.status==="fulfilled"&&r.value.items.length).map(r=>r.value);
+}
+// Both catalogues load at the same time; each one's shelves are handed to onSections() the moment they arrive,
+// so a slow or failing source never holds back the other.
+async function fetchPublicCatalogue(kind,page,onSections){
+  const p=Math.max(1,Number(page)||1);
+  const run=fn=>fn(kind,p).then(s=>{if(s&&s.length&&onSections)onSections(s);return s||[]}).catch(()=>[]);
+  const all=await Promise.all([run(tmdbSections),run(cinemetaSections)]);
+  return all.flat();
 }
 async function initCatalog(){
   if(CATALOG.length)return;
@@ -1357,7 +1462,7 @@ async function load(){
     let jobs=[];
     if(mode==="search"){
       const term=$("#q").value.trim();
-      if(BLOCKED_SEARCH.test(term)){g.innerHTML='<div class="msg">Explicit adult searches are not supported.</div>';busy=false;$("#more").hidden=true;return}
+      if(BLOCKED_SEARCH.test(term)){g.innerHTML='<div class="msg">This search is not supported.</div>';busy=false;$("#more").hidden=true;return}
       if(!term){g.innerHTML='<div class="msg">Type a title to search.</div>';end=true;busy=false;$("#more").hidden=true;return}
       const allSearchSources=[
         {k:"tmdb",fn:()=>tmdbGet(`/search/multi?query=${encodeURIComponent(term)}&page=1`).then(d=>(d.results||[]).filter(x=>(x.media_type==="movie"||x.media_type==="tv")&&x.poster_path).map(x=>tmdbCard(x,"")))},
@@ -1366,22 +1471,27 @@ async function load(){
       const results=await Promise.allSettled(jobs);if(tok!==LOAD_TOKEN)return;
       g.innerHTML="";let all=[];
       for(let i=0;i<results.length;i++){const r=results[i];if(r.status==="fulfilled")all.push(...r.value);else PROV_ERR[allSearchSources[i].k]=String(r.reason?.message||r.reason)}
-      const clean=dedupeCards(all);items=clean;draw(clean);if(!clean.length)g.innerHTML='<div class="msg">No results from enabled providers.'+esc(provWhy())+'</div>';
+      const clean=dedupeCards(all);items=clean;draw(clean);guardQueue(clean);if(!clean.length)g.innerHTML='<div class="msg">No results from enabled providers.'+esc(provWhy())+'</div>';
       end=true;busy=false;$("#more").hidden=true;return;
     }
-    // Public catalogue: India-first + Global (TMDB with Cinemeta fallback)
-    const sections=await fetchPublicCatalogue(cur.kind,page);
+    // Public catalogues: TMDB (India-first + Global) and Cinemeta, both live and shown as each one arrives
+    let added=false;
+    const take=sections=>{
+      if(tok!==LOAD_TOKEN)return;
+      $("#shelves").querySelectorAll(".loading-row").forEach(n=>n.remove());
+      for(const sec of sections){
+        let list=sec.items||[];
+        if(cur.kind==="movies")list=list.filter(x=>x.type==="movie");
+        if(cur.kind==="series")list=list.filter(x=>x.type==="series");
+        const clean=dedupeCards(list);
+        if(clean.length){added=true;items.push(...clean);draw(clean,sec.title);guardQueue(clean)}
+      }
+    };
+    await fetchPublicCatalogue(cur.kind,page,take);
     if(tok!==LOAD_TOKEN)return;
-    $("#shelves").querySelectorAll(".loading-row").forEach(n=>n.remove());let added=false;
-    for(const sec of sections){
-      let list=sec.items||[];
-      if(cur.kind==="movies")list=list.filter(x=>x.type==="movie");
-      if(cur.kind==="series")list=list.filter(x=>x.type==="series");
-      const clean=dedupeCards(list);
-      if(clean.length){added=true;items.push(...clean);draw(clean,sec.title)}
-    }
+    $("#shelves").querySelectorAll(".loading-row").forEach(n=>n.remove());
     if(!added&&items.length===0){
-      $("#shelves").innerHTML=`<div class="msg">Couldn't load public catalogue right now. <button onclick="reset()">Retry</button></div>`;end=true
+      $("#shelves").innerHTML=`<div class="msg">Couldn't load the catalogue right now. <button onclick="reset()">Retry</button></div>`;end=true
     }
     if(page>=3)end=true;else page++;
   }catch(err){if(tok!==LOAD_TOKEN)return;if(items.length===0){const message=`<div class="msg">Couldn't load provider catalogue.<br><small>${esc(err.message||"Unknown error")}</small><br><button onclick="reset()">Retry</button></div>`;if(mode==="search")g.innerHTML=message;else $("#shelves").innerHTML=message}}
@@ -1389,6 +1499,16 @@ async function load(){
   busy=false;$("#more").hidden=end||!items.length;
 }
 
+function setSpot(){
+  if(mode==="search")return;
+  const featured=items.find(x=>!x._blocked);
+  if(!featured){$("#spotlight").hidden=true;return}
+  $("#spotlight").style.backgroundImage=`url('${esc(featured.background||featured.image)}')`;
+  $("#spot-title").textContent=featured.title;
+  $("#spot-sub").textContent=featured.description?featured.description.slice(0,120)+(featured.description.length>120?"…":""):"Featured pick";
+  $("#spotlight").hidden=false;
+  $("#spot-open").onclick=()=>openDet(featured);
+}
 function draw(arr,label){
   if(mode==="search"){
     const g=$("#grid");
@@ -1396,14 +1516,7 @@ function draw(arr,label){
     g.insertAdjacentHTML("beforeend",arr.map((x,i)=>`<div class="c" data-i="${base+i}"><div class="p" style="background-image:url('${esc(x.image)}')"></div><div class="t">${esc(x.title)}</div></div>`).join(""));
     return;
   }
-  if(items.length&&$("#spotlight").hidden){
-    const featured=items[0];
-    $("#spotlight").style.backgroundImage=`url('${esc(featured.background||featured.image)}')`;
-    $("#spot-title").textContent=featured.title;
-    $("#spot-sub").textContent=featured.description?featured.description.slice(0,120)+(featured.description.length>120?"…":""):"Featured pick";
-    $("#spotlight").hidden=false;
-    $("#spot-open").onclick=()=>openDet(featured);
-  }
+  if(items.length&&$("#spotlight").hidden)setSpot();
   const shelves=$("#shelves");
   const groups=[arr.slice(0,20)];
   groups.forEach((group,idx)=>{
@@ -1490,18 +1603,13 @@ async function openDet(it){
     m={id:it.id,type:it.type,name:it.title,poster:it.image,background:it.background,genres:it.genres||[],description:it.description||"",releaseInfo:it.releaseInfo||"",videos:[]};
     try{const cm=await cinemetaFor({...it,title:m.name,imdb_id:m.imdb_id||it.imdb_id,type:m.type});if(cm)mergeMeta(m,cm)}catch(e){}
     if(!m||!m.name)throw new Error("No detail data found");
-    if(!isAllowedTitle({...m,title:m.name||it.title},true)){
-      $("#det").classList.remove("open");
-      alert("This title contains explicit adult content and is not available.");
-      return;
-    }
+    const unavailable=()=>{$("#det").classList.remove("open");try{history.back()}catch(e){}uhdToast("This title isn't available in this app.",true,3500)};
+    if(!isAllowedTitle({...m,title:m.name||it.title},true)){unavailable();return}
     const tStatus=await checkTitleStatus(m.name||it.title);
-    if(tStatus==="block"){
-      $("#det").classList.remove("open");
-      alert("This title contains explicit adult content and is not available.");
-      return;
-    }
-    if(tStatus==="mature"||needsAgeConfirm(m))it._mature=true;
+    if(tStatus==="block"){unavailable();return}
+    let gv=0;try{gv=await guardCheck({...it,title:m.name||it.title})}catch(e){}
+    if(gv===2){guardApply(it,2);unavailable();return}
+    if(gv===1||tStatus==="mature"||needsAgeConfirm(m))it._mature=true;
     renderDet(it,m);
   }catch(e){$("#dbody").innerHTML=`<h2>${esc(it.title)}</h2><p>Couldn't load details.<br><small>${esc(e.message)}</small></p>`}
 }
@@ -2052,7 +2160,8 @@ async function play(se,ep){
   }
   D.unavailable=false;   // a failed pre-check or earlier attempt must never block a fresh try
   if(STRICT&&D.mature&&!window.__resumeAt){
-    if(!confirm(`18+ / Mature Content Warning\n\n"${D.title}" is rated 18+ / Mature. Do you want to continue playing?`))return;
+    const go=await uhdConfirm(`"${D.title}" is rated 18+ / Mature. Do you want to continue playing?`,"Play anyway","Cancel","18+ Mature Content Warning");
+    if(!go)return;
     if(PIN&&!askPin())return;
   }
   LASTPLAY={se,ep};
@@ -2248,7 +2357,7 @@ $("#pc").onclick=()=>history.back();
 $("#plX").onclick=()=>cancelPlayLoad();
 $("#ytc").onclick=()=>history.back();
 $("#back").onclick=()=>history.back();
-onpopstate=()=>{if(DL_SKIP){DL_SKIP=false;return}if($("#pload")&&$("#pload").classList.contains("open")){cancelPlayLoad();try{history.pushState({d:1},"")}catch(e){}return}if($("#dlModal").classList.contains("open")){dlClose(true);return}if($("#pl").classList.contains("open"))stopPl();else $("#det").classList.remove("open")};
+onpopstate=()=>{if(DL_SKIP){DL_SKIP=false;return}const gw=$("#uhdConfirm");if(gw&&gw.__cancel){gw.__cancel();try{history.pushState({d:1},"")}catch(e){}return}if($("#pload")&&$("#pload").classList.contains("open")){cancelPlayLoad();try{history.pushState({d:1},"")}catch(e){}return}if($("#dlModal").classList.contains("open")){dlClose(true);return}if($("#pl").classList.contains("open"))stopPl();else $("#det").classList.remove("open")};
 
 const FS_P={};let FS_ID=0;
 window.__fsize=(id,sz)=>{const cb=FS_P[id];delete FS_P[id];if(cb)cb(sz)};
@@ -2284,12 +2393,18 @@ function uhdToast(msg,isErr,ms){
   const t=document.createElement("div");t.className="uhd-toast"+(isErr?" err":"");t.textContent=msg;
   document.body.appendChild(t);setTimeout(()=>t.remove(),ms||3200);return t;
 }
-function uhdConfirm(msg,okLabel){
+function uhdConfirm(msg,okLabel,cancelLabel,head){
   return new Promise(res=>{
     const w=document.createElement("div");w.id="uhdConfirm";
-    w.innerHTML=`<div class="cbox" role="alertdialog" aria-modal="true"><p>${esc(msg)}</p><div class="cb"><button data-k="0">Keep</button><button class="go" data-k="1">${esc(okLabel||"Confirm")}</button></div></div>`;
-    w.onclick=e=>{const b=e.target.closest("button");if(b||e.target===w){w.remove();res(!!b&&b.dataset.k==="1")}};
+    w.innerHTML=`<div class="cbox" role="alertdialog" aria-modal="true">${head?`<p style="font-weight:800;font-size:16px;margin-bottom:8px">${esc(head)}</p>`:""}<p>${esc(msg)}</p><div class="cb"><button data-k="0">${esc(cancelLabel||"Keep")}</button><button class="go" data-k="1">${esc(okLabel||"Confirm")}</button></div></div>`;
+    const done=v=>{document.removeEventListener("keydown",onKey,true);w.__cancel=null;w.remove();res(v)};
+    // Back / Escape on a remote or keyboard cancels
+    const onKey=e=>{if(e.key==="Escape"||e.key==="Backspace"||e.key==="GoBack"||e.key==="BrowserBack"||e.keyCode===4){e.preventDefault();e.stopPropagation();done(false)}};
+    w.__cancel=()=>done(false);
+    w.onclick=e=>{const b=e.target.closest("button");if(b||e.target===w)done(!!b&&b.dataset.k==="1")};
+    document.addEventListener("keydown",onKey,true);
     document.body.appendChild(w);
+    const first=w.querySelector("button");if(first)try{first.focus({preventScroll:true})}catch(e){}
   });
 }
 
@@ -3066,9 +3181,9 @@ const strictLabel=()=>{
   const b=$("#strictBtn");
   b.classList.toggle("on",STRICT);
   b.setAttribute("aria-checked",STRICT?"true":"false");
-  $("#strictDesc").textContent=STRICT?"Warns before playing 18+ titles":"Off — no 18+ warnings. XXX content stays hidden";
+  $("#strictDesc").textContent=STRICT?"Warns before playing 18+ titles":"Off — no 18+ warnings. Restricted titles stay blocked";
 };
-$("#strictBtn").onclick=()=>{if(STRICT&&!askPin())return;if(STRICT&&!PIN&&!confirm("Turn OFF the adult-content lock? 18+ titles will play without a warning. Explicit XXX content stays hidden either way. Tip: set a Parental PIN first so only you can change this."))return;STRICT=!STRICT;try{localStorage.setItem("safe2",STRICT?"1":"0")}catch(e){}strictLabel();reset()};
+$("#strictBtn").onclick=()=>{if(STRICT&&!askPin())return;if(STRICT&&!PIN&&!confirm("Turn OFF the adult-content lock? 18+ titles will play without a warning. Restricted titles stay blocked either way. Tip: set a Parental PIN first so only you can change this."))return;STRICT=!STRICT;try{localStorage.setItem("safe2",STRICT?"1":"0")}catch(e){}strictLabel();reset()};
 strictLabel();
 const pinLabel=()=>{
   $("#pinDesc").textContent=PIN?"PIN active — required to open Settings":"Not set — anyone can change safety settings";
@@ -3087,6 +3202,13 @@ if(maxDlSel){
   };
 }
 initCatalog();
+// keep the home shelves live: refresh when the app returns after 30+ minutes away
+let __away=0;
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){__away=Date.now();return}
+  if(__away&&Date.now()-__away>30*60*1000&&mode==="cat"&&!$("#det").classList.contains("open")&&!$("#pl").classList.contains("open"))reset();
+  __away=0;
+});
 
 // ---- premium player controller ----
 const V=$("#vid"),UI=$("#ui");let RK="",hideT,drag=false,lt=0,tt;

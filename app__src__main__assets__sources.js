@@ -80,7 +80,7 @@ let ALL=[],CHANNELS=[],CAT="All",SHOW_MAX=200,LOADING=false;
 let REGION=loadJson("liveRegion","India");
 const liveMsg=t=>{$("#liveMsg").textContent=t||""};
 const channelAllowed=c=>{const n=c.name+" "+c.group;
-  if(/\b(xxx|porn\w*|erotic\w*)(?![a-z0-9])/i.test(n))return false;
+  if(guardVerdict({title:c.name,group:c.group,logo:c.logo})===2)return false;
   return !STRICT||!/\b(18\+|adults?)(?![a-z0-9])/i.test(n)};
 
 $("#setPanel h2").insertAdjacentHTML("afterend",'<div class="set-group"><div class="set-title">Live TV</div><div class="cardbox"><div class="set-row"><div class="set-row-text"><b>Region</b></div><select id="liveRegion" aria-label="Live TV region"></select></div></div></div>');
