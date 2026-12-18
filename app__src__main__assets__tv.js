@@ -186,7 +186,7 @@ proxySelects();
 new MutationObserver(()=>{if(!pxRaf)pxRaf=requestAnimationFrame(proxySelects)}).observe(document.body,{subtree:true,childList:true});
 const shown=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.pointerEvents!=="none"};
 function scope(){
-  for(const s of ["#tvSel","#tvPick","#uhdConfirm","#dlModal","#pl","#set","#det"]){
+  for(const s of ["#tvSel","#tvPick","#uhdConfirm","#favModal","#dlModal","#pl","#set","#det"]){
     const el=q(s);if(el&&shown(el)&&(!["#pl","#set","#det"].includes(s)||el.classList.contains("open")))return el;
   }
   return document.body;
