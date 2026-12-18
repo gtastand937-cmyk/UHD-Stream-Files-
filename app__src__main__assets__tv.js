@@ -34,6 +34,13 @@ document.head.appendChild(st);
 
 const st2=document.createElement("style");
 st2.textContent=`
+html.tv #pload{background:#000}
+html.tv #pload .pl-frame,html.tv #pload .pl-title,html.tv #pload #plX{display:none!important}
+html.tv #pload .pl-line{width:240px}
+html.tv #pload .pl-txt{font-size:14px}
+.tvsel{display:none}
+html.tv .tvsel{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:12px;border:1px solid #fefcf924;background:#131a2a;color:#fefcf9;font-size:.95rem;font-weight:700}
+html.tv select[data-proxied]{display:none!important}
 html.tv #spotlight{display:none!important}
 html.tv header{display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:28px!important;height:60px;padding:0 48px!important;position:sticky;top:0;background:#0c111d!important;border-bottom:1px solid #fefcf912}
 html.tv header h1{font-size:1.15rem;margin:0;flex:none}
@@ -138,8 +145,8 @@ function openSel(sel){
   const o=document.createElement("div");o.id="tvSel";
   const box=document.createElement("div");box.innerHTML="<h4>"+(sel.getAttribute("aria-label")||"Choose")+"</h4>";
   [...sel.options].forEach(op=>{const b=document.createElement("button");b.textContent=op.text;if(op.value===sel.value)b.className="on";
-    b.onclick=()=>{sel.value=op.value;sel.dispatchEvent(new Event("input",{bubbles:true}));sel.dispatchEvent(new Event("change",{bubbles:true}));o.remove();focus(sel)};box.appendChild(b)});
-  const c=document.createElement("button");c.textContent="Cancel";c.onclick=()=>{o.remove();focus(sel)};box.appendChild(c);
+    b.onclick=()=>{sel.value=op.value;sel.dispatchEvent(new Event("input",{bubbles:true}));sel.dispatchEvent(new Event("change",{bubbles:true}));o.remove();focus(sel._px||sel)};box.appendChild(b)});
+  const c=document.createElement("button");c.textContent="Cancel";c.onclick=()=>{o.remove();focus(sel._px||sel)};box.appendChild(c);
   o.appendChild(box);document.body.appendChild(o);focus(box.querySelector(".on")||box.querySelector("button"));
 }
 let selT=0;
@@ -166,6 +173,17 @@ if(mode)apply(mode);else{
   p.onclick=e=>{const m=e.target.dataset.m;if(m){p.remove();apply(m)}};
   p.querySelector('[data-m="tv"]').focus();
 }
+const pxd=new WeakSet();let pxRaf=0;
+function proxySelects(){pxRaf=0;document.querySelectorAll("select").forEach(sel=>{
+  if(pxd.has(sel)||sel.closest("#pl"))return;pxd.add(sel);
+  const b=document.createElement("button");b.type="button";b.className="tvsel set-pill";
+  const lab=()=>{const o=sel.options[sel.selectedIndex];b.textContent=(o?o.text:"Select")+"  ▾"};
+  lab();b.onclick=()=>openSel(sel);sel.addEventListener("change",lab);
+  new MutationObserver(lab).observe(sel,{childList:true,subtree:true});
+  sel._px=b;sel.setAttribute("data-proxied","1");sel.after(b);
+})}
+proxySelects();
+new MutationObserver(()=>{if(!pxRaf)pxRaf=requestAnimationFrame(proxySelects)}).observe(document.body,{subtree:true,childList:true});
 const shown=el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=="hidden"&&s.pointerEvents!=="none"};
 function scope(){
   for(const s of ["#tvSel","#tvPick","#uhdConfirm","#dlModal","#pl","#set","#det"]){

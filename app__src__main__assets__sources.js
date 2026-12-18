@@ -104,7 +104,7 @@ const channelAllowed=c=>{const n=c.name+" "+c.group;
 
 $("#setPanel h2").insertAdjacentHTML("afterend",'<div class="set-group"><div class="set-title">Live TV</div><div class="cardbox"><div class="set-row"><div class="set-row-text"><b>Region</b></div><select id="liveRegion" aria-label="Live TV region"></select></div></div></div>');
 function fillRegions(){
-  const all=[...new Set([REGION,...ALL.map(c=>c.group).filter(Boolean)])].sort();
+  const all=[...new Set([REGION,...ALL.map(c=>c.group).filter(Boolean)])].sort((a,b)=>a==="India"?-1:b==="India"?1:a.localeCompare(b));
   $("#liveRegion").innerHTML=all.map(g=>`<option${g===REGION?" selected":""}>${esc(g)}</option>`).join("");
 }
 $("#liveRegion").onchange=e=>{REGION=e.target.value;saveJson("liveRegion",REGION);SHOW_MAX=200;renderChannels()};

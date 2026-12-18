@@ -1523,6 +1523,7 @@ function draw(arr,label){
     const shelf=document.createElement("section");
     shelf.className="shelf";
     const heading=label||cur.title;
+    shelf.dataset.prio=shelfPrio(heading);
     shelf.innerHTML=`<div class="shelf-head"><h2>${esc(heading)}</h2><span>${group.length} titles</span></div><div class="shelf-track"></div>`;
     const track=shelf.querySelector(".shelf-track");
     group.forEach(x=>{
@@ -1546,9 +1547,14 @@ function draw(arr,label){
       card.append(posterBox,tEl);
       track.appendChild(card);
     });
-    shelves.appendChild(shelf);
+    // First page: slot the shelf into priority order (Trending in India, Global Trending, then the rest in arrival order).
+    // Later pages ("more") are simply appended below.
+    let before=null;
+    if(page===1){before=[...shelves.querySelectorAll(":scope > .shelf")].find(s=>Number(s.dataset.prio)>Number(shelf.dataset.prio))||null}
+    shelves.insertBefore(shelf,before);
   });
 }
+function shelfPrio(t){t=String(t||"").trim().toLowerCase();return t==="trending in india"?0:t==="global trending"?1:5}
 
 $("#q").onkeydown=e=>{if(e.key==="Enter"){const v=$("#q").value.trim();e.target.blur();if(!v){mode="cat";tabs();reset();return}mode="search";tabs();reset()}};
 $("#more").onclick=load;

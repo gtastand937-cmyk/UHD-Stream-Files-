@@ -281,7 +281,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun barBtn(text: String, onClick: (Button) -> Unit) = Button(this).apply {
         isFocusable = true
-        isFocusableInTouchMode = true
+        isFocusableInTouchMode = tvMode
         setOnFocusChangeListener { v, has ->
             v.setBackgroundColor(if (has) 0x44EF7DB6 else Color.TRANSPARENT)
         }
@@ -311,12 +311,23 @@ class PlayerActivity : AppCompatActivity() {
         if (v is android.view.ViewGroup) {
             for (i in 0 until v.childCount) makeFocusable(v.getChildAt(i))
         } else if (v.isFocusable && v !== topBar) {
-            v.isFocusableInTouchMode = true
+            v.isFocusableInTouchMode = tvMode
             v.setOnFocusChangeListener { x, has -> x.setBackgroundColor(if (has) 0x55EF7DB6 else 0) }
         }
     }
 
+    private fun controlsShown() = playerView.isControllerFullyVisible || topBar.visibility == View.VISIBLE
+
+    private fun hideControls() {
+        currentFocus?.clearFocus()
+        playerView.hideController()
+        topBar.visibility = View.GONE
+        playerView.requestFocus()
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Back (remote, phone button or gesture) is handled by the back callback: 1st press hides the controls, 2nd leaves
+        if (event.keyCode == K.KEYCODE_BACK) return super.dispatchKeyEvent(event)
         val p = playerView.player ?: return super.dispatchKeyEvent(event)
         if (isLive) return super.dispatchKeyEvent(event)
         val down = event.action == K.ACTION_DOWN
@@ -347,10 +358,6 @@ class PlayerActivity : AppCompatActivity() {
                 if (!tvMode) return super.dispatchKeyEvent(event)
                 val kc = event.keyCode
                 if (inBar) {
-                    if (kc == K.KEYCODE_BACK) {
-                        if (!down) { topBar.clearFocus(); playerView.requestFocus() }
-                        return true
-                    }
                     playerView.showController()   // keep the bar on screen while the user moves along it
                     if (kc == K.KEYCODE_DPAD_DOWN) {
                         if (first) { topBar.clearFocus(); (ctrlView("exo_play_pause") ?: playerView).requestFocus() }
@@ -359,10 +366,6 @@ class PlayerActivity : AppCompatActivity() {
                     return super.dispatchKeyEvent(event)
                 }
                 if (inCtrl) {
-                    if (kc == K.KEYCODE_BACK) {
-                        if (!down) { focused?.clearFocus(); playerView.requestFocus(); playerView.hideController() }
-                        return true
-                    }
                     playerView.showController()
                     if (kc == K.KEYCODE_DPAD_UP) {
                         val next = focused?.focusSearch(View.FOCUS_UP)
@@ -384,11 +387,6 @@ class PlayerActivity : AppCompatActivity() {
                     K.KEYCODE_DPAD_DOWN -> if (first) {
                         playerView.showController()
                         (ctrlView("exo_play_pause") ?: playerView).requestFocus()
-                    }
-                    K.KEYCODE_BACK -> {
-                        // First Back hides the controls, the next one leaves the player
-                        if (playerView.isControllerFullyVisible) { if (!down) playerView.hideController() }
-                        else return super.dispatchKeyEvent(event)
                     }
                     else -> return super.dispatchKeyEvent(event)
                 }
@@ -514,10 +512,13 @@ class PlayerActivity : AppCompatActivity() {
             aspect = (aspect + 1) % aspectModes.size
             playerView.resizeMode = aspectModes[aspect]
             it.text = aspectNames[aspect]
+            val z = if (isLive && aspect == 2) 1.09f else 1f
+            playerView.videoSurfaceView?.apply { scaleX = z; scaleY = z }
         }
         topBar.addView(aspectBtn)
         makeFocusable(playerView)
         playerView.controllerShowTimeoutMs = if (tvMode) 8000 else 5000
+        playerView.controllerHideOnTouch = true   // tap the screen: show / hide the controls
         (ctrlView("exo_progress") as? androidx.media3.ui.DefaultTimeBar)?.setKeyTimeIncrement(10_000L)
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
             topBar.visibility = v
@@ -552,6 +553,8 @@ class PlayerActivity : AppCompatActivity() {
             playerView.videoSurfaceView?.apply { scaleX = 1.09f; scaleY = 1.09f }
             for (i in topBar.childCount - 1 downTo 1) if (topBar.getChildAt(i) !== titleView) topBar.removeViewAt(i)
             topBar.addView(barBtn("Speed") { speedDialog() })
+            aspect = 2; aspectBtn.text = aspectNames[aspect]
+            topBar.addView(aspectBtn)   // Fit / Fill / Stretch for live channels too
             playerView.setShowRewindButton(false)
             playerView.setShowFastForwardButton(false)
             playerView.setShowPreviousButton(false)
@@ -562,6 +565,9 @@ class PlayerActivity : AppCompatActivity() {
         }
         setContentView(root)
         if (tvMode) playerView.requestFocus()
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (controlsShown()) hideControls() else finish() }
+        })
 
         load(startPos)
     }
