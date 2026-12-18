@@ -69,6 +69,12 @@ const providerList=$("#provList");if(providerList)providerList.onclick=e=>{
 };
 // ---- Live TV ----
 const LIVE_URL="https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8";
+// Live TV combines two public lists: Free-TV and iptv-org (grouped by country; the adult list is never used).
+const LIVE_URLS=[LIVE_URL,"https://iptv-org.github.io/iptv/index.country.m3u"];
+// Channels added by hand (always listed first, under the region in "group").
+const EXTRA_CHANNELS=[
+  {name:"India Live 1",group:"India",logo:"",type:"m3u8",headers:{},url:"https://drk6xq0vhn.gpcdn.net/hls/set_max_m4fb8dz2wp6kr9s_720/index.m3u8"}
+];
 const CATS=["All","News","Sports","Entertainment","Movies","Other"];
 // The list is grouped by country only, so categories are guessed from channel names.
 const CAT_RX=[["Sports",/sport|cricket|football|futbol|golf|racing/i],
@@ -94,9 +100,21 @@ async function loadChannels(){
   if(ALL.length||LOADING)return;
   LOADING=true;liveMsg("Loading channels…");
   try{
-    const r=await provCall("loadPlaylist",LIVE_URL,"");
-    if(!r.ok)throw new Error(r.error);
-    ALL=r.channels;
+    const rs=await Promise.allSettled(LIVE_URLS.map(u=>provCall("loadPlaylist",u,"")));
+    const seen=new Set(),merged=[];let lastErr="";
+    for(const c of EXTRA_CHANNELS){merged.push(c);seen.add(c.url.split("?")[0].toLowerCase());seen.add(c.group+"|"+nrm(c.name))}
+    for(const x of rs){
+      if(x.status!=="fulfilled"||!x.value||!x.value.ok){lastErr=lastErr||(x.status==="fulfilled"?String(x.value&&x.value.error||"failed"):String(x.reason&&x.reason.message||x.reason));continue}
+      for(const c of x.value.channels||[]){
+        // restricted channels never enter the list, so they cannot show up in any region or search
+        if(guardVerdict({title:c.name,group:c.group,logo:c.logo})===2)continue;
+        const k1=String(c.url||"").split("?")[0].toLowerCase(),k2=(c.group||"")+"|"+nrm(c.name);
+        if(seen.has(k1)||seen.has(k2))continue;
+        seen.add(k1);seen.add(k2);merged.push(c);
+      }
+    }
+    if(!merged.length)throw new Error(lastErr||"no channels found");
+    ALL=merged;
     liveMsg("");fillRegions();renderChannels();
   }catch(e){liveMsg("Couldn't load channels: "+e.message+". Reopen this tab to retry.")}
   LOADING=false;
